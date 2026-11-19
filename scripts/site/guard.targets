@@ -1,13 +1,14 @@
 # The docker recipes and scripts of tp_basic, each of which must refuse to run
-# outside `just docker-vm` (exit 2, the guard's message, no docker call). Read
+# without a labelled daemon (exit 2, the guard's message, no docker call). Read
 # by the harness's lib/docker-guard.sh --self-test through TP_GUARD_TARGETS.
 just test-idempotent ubuntu2404 dev_base
 just test-services ubuntu2404
 just test-edge-cell ubuntu2404
+just test-edge-cells
 DI_SHA=HEAD bash scripts/test-idempotent.sh ubuntu2404 dev_base
 DI_SHA=HEAD bash scripts/test-services.sh ubuntu2404
 DI_SHA=HEAD bash scripts/test-edge.sh cell ubuntu2404
-# `just test-edge` is the local half and then `just docker-vm`, so it is not run
+# `just test-edge` is the local half only (cargo, no docker), so it is not run
 # here with ubuntu2404; any other distro is refused (exit 2) before the local
-# half, with no docker call and no VM.
+# half, with no docker call.
 just-refused ubuntu2404 only -- test-edge debian12

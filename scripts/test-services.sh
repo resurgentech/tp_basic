@@ -47,7 +47,7 @@ source "$ROOT/scripts/lib/dist-input.sh"
 
 die() { echo "test-services: $*" >&2; exit 2; }
 
-# docker only in a tp-* VM (the harness's docker-vm.sh): refused before anything else
+# docker only on a labelled disposable daemon (the harness's docker guard): refused before anything else
 # the shared harness (../telepatch/scripts/harness) and this repo's config for it
 # shellcheck source=site/site.sh
 source "$ROOT/scripts/site/site.sh"

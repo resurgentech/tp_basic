@@ -2,7 +2,7 @@
 # Idempotency check: in one container of the pinned resurgentech/base-<distro>
 # image, apply container/<container> twice with the static tp-basic
 # from build/dist (`just dist`; copied in with `docker cp` to the paths docker_images' Dockerfiles/telepatch.* mount it at, with vars/container.toml).
-# Runs only in a tp-* VM's daemon (`just docker-vm test-idempotent ...`); the base is built there.
+# Runs only on a docker endpoint, a labelled disposable daemon (`just test-idempotent ...`); the base is built there.
 # Passes when the second run exits 0 and its table shows CHANGED 0; otherwise
 # prints the second run's changed ops and exits 1. Usage errors exit 2.
 #
@@ -23,7 +23,7 @@ source "$ROOT/scripts/lib/dist-input.sh"
 
 die() { echo "test-idempotent: $*" >&2; exit 2; }
 
-# docker only in a tp-* VM (the harness's docker-vm.sh): refused before anything else
+# docker only on a labelled disposable daemon (the harness's docker guard): refused before anything else
 # the shared harness (../telepatch/scripts/harness) and this repo's config for it
 # shellcheck source=site/site.sh
 source "$ROOT/scripts/site/site.sh"

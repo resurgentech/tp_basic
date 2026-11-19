@@ -8,8 +8,9 @@
 #       refuses any distro but ubuntu2404, then telepatch `cargo test
 #       --workspace`, tp_basic `cargo test --test plans`, this script's
 #       --self-test and `just musl` (build/tp-basic). No docker, no VM.
-#   scripts/test-edge.sh cell <distro>    one cell, against the daemon of a
-#       tp-* VM only (`just docker-vm test-edge-cell ubuntu2404`; the guard
+#   scripts/test-edge.sh cell <distro>    one cell, against a docker endpoint
+#       only (a disposable daemon: DOCKER_HOST, TP_DOCKER_VM and the daemon's
+#       label; `just test-edge-cell ubuntu2404`; the guard
 #       runs before any docker command). <distro> is any tests/plans.rs
 #       distro with a stock image (edge_image; omarchy has none):
 #       1. The distro's stock image (`ubuntu:24.04` for ubuntu2404) pulled
@@ -34,7 +35,7 @@
 #       Budget 10 minutes (over it prints `budget: exceeded` and continues);
 #       hard stop 30 minutes (the containers are killed, exit 1). The env
 #       overrides TP_EDGE_BUDGET_SECS / TP_EDGE_STOP_SECS may only lower them.
-#       On exit both containers are removed; the harness's docker-vm.sh deletes the VM.
+#       On exit both containers are removed; whoever made the daemon takes it down.
 #   scripts/test-edge.sh image <distro>   prints the distro's stock image (exit 2
 #       for omarchy or an unknown name). No docker.
 #   scripts/test-edge.sh --self-test      stub docker, no daemon, no VM.
@@ -363,14 +364,14 @@ edge_self_test() {
         if [[ $pat != - ]] && ! grep -qE -- "$pat" "$t/run.out"; then echo "FAIL $name: output lacks /$pat/"; sed 's/^/     | /' "$t/run.out" | tail -8; fails=1; return 1; fi
         echo "ok   $name (exit $rc, docker calls: $(wc -l <"$DOCKER_STUB_LOG"))"
     }
-    local vm=(TP_DOCKER_VM=tp-docker-x DOCKER_STUB_LABELS='["tp-docker-vm=tp-docker-x"]')
+    local vm=(TP_DOCKER_VM=disp-x DOCKER_STUB_LABELS='["tp-docker-vm=disp-x"]')
 
-    # guard refusal: outside docker-vm, exit 2 before any docker command
+    # guard refusal: without a labelled daemon, exit 2 before any docker command
     if run "guard: cell outside a disposable daemon" 2 'docker workloads run only on a disposable daemon' -- cell ubuntu2404; then
         n=$(wc -l <"$DOCKER_STUB_LOG")
         [[ $n -eq 0 ]] && echo "ok   guard: no docker call before the refusal" || { echo "FAIL guard: $n docker calls"; fails=1; }
     fi
-    run "guard: this machine's daemon (no label)" 2 'has no label' TP_DOCKER_VM=tp-docker-x DOCKER_STUB_LABELS='[]' -- cell ubuntu2404 || true
+    run "guard: this machine's daemon (no label)" 2 'has no label' TP_DOCKER_VM=disp-x DOCKER_STUB_LABELS='[]' -- cell ubuntu2404 || true
     local d
     for d in omarchy nosuch; do
         if run "distro: cell $d refused after the guard" 2 "no stock image for '$d'" "${vm[@]}" -- cell "$d"; then

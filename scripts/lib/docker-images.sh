@@ -43,7 +43,7 @@ di_export() {
 }
 
 # di_base <distro> : make sure resurgentech/base-<distro>:latest is in the
-# daemon DOCKER_HOST reaches (a tp-* VM's: every caller runs docker_guard
+# daemon DOCKER_HOST reaches (the disposable daemon's: every caller runs docker_guard
 # first). When it is missing (a fresh VM's daemon starts empty) it is built
 # with bake from the export's docker-bake.hcl and Dockerfiles (di_export first,
 # for DI_DIR), so it is built once per VM and never taken from another daemon.

@@ -36,8 +36,8 @@ musl:
 dist:
     bash scripts/dist.sh
 
-# Self-tests of the comparison logic, the VM oracle, test-vm.sh, docker-vm.sh's
-# arguments and the docker guard (no daemon, VM or network: a stub docker). The
+# Self-tests of the comparison logic, the VM oracle, test-vm.sh and the docker
+# guard (no daemon, VM or network: a stub docker). The
 # harness scripts are telepatch's (../telepatch/scripts/harness), run here with
 # this repo's case tables and checks (scripts/site/). The production acceptance
 # runners were retired.
@@ -45,42 +45,37 @@ test-oracle-selftest:
     bash scripts/site/run.sh lib/compare.sh --self-test
     bash scripts/site/run.sh test-vm-oracle.sh --self-test
     bash scripts/site/run.sh test-vm.sh --self-test
-    bash scripts/site/run.sh docker-vm.sh --self-test
     bash scripts/site/run.sh lib/docker-guard.sh --self-test
     bash scripts/test-edge.sh --self-test
     bash scripts/test-edge-matrix.sh --self-test
 
 # The edge gate, the goal's live proof (scripts/test-edge.sh). The local half
 # on this machine: telepatch `cargo test --workspace`, tp_basic `cargo test
-# --test plans`, the script's --self-test and `just musl`. Then one cell in a
-# fresh 1 GiB tp-* VM: playbooks/edge (Ansible, once) against playbook `edge`
-# (telepatch, twice) from stock ubuntu:24.04, run 2 CHANGED 0, captures
-# identical with no intended differences. ubuntu2404 only; any other distro is
-# refused. `just test-edge`
+# --test plans`, the script's --self-test and `just musl`. ubuntu2404 only; any
+# other distro is refused. The goal's other half is one cell on a docker
+# endpoint (a disposable machine's daemon, `test-edge-cell` below): playbooks/edge
+# (Ansible, once) against playbook `edge` (telepatch, twice) from stock
+# ubuntu:24.04, run 2 CHANGED 0, captures identical with no intended
+# differences. `just test-edge`
 test-edge distro="ubuntu2404":
     bash scripts/test-edge.sh local {{distro}}
-    just docker-vm test-edge-cell {{distro}}
 
-# One edge cell, inside `just docker-vm` only (the guard refuses anything
-# else). Any tests/plans.rs distro with a stock image (all but omarchy).
-# Budget 10 minutes, hard stop 30. `just docker-vm test-edge-cell ubuntu2404`
+# One edge cell, on a docker endpoint only: DOCKER_HOST at a disposable daemon,
+# TP_DOCKER_VM its name, the daemon labelled tp-docker-vm=<name> (the guard
+# refuses anything else, exit 2). Any tests/plans.rs distro with a stock image
+# (all but omarchy). Budget 10 minutes, hard stop 30.
+# `just test-edge-cell ubuntu2404`
 test-edge-cell distro:
     bash scripts/site/run.sh lib/docker-guard.sh
     bash scripts/test-edge.sh cell {{distro}}
 
-# The manual edge matrix (scripts/test-edge-matrix.sh). Not a goal gate; Jared
-# starts it. The edge cell on every tests/plans.rs distro, one after another,
-# in ONE 1 GiB tp-* VM; omarchy has no stock image and prints `SKIP omarchy`.
-# Refuses when a tp-* VM is already listed on the VM host. `just test-edge-matrix`
-test-edge-matrix:
-    bash scripts/test-edge-matrix.sh run
-
-# Run a docker recipe of this justfile against the daemon of a fresh 1 GiB
-# tp-* VM (the harness's docker-vm.sh: docker.io in ubuntu2404, the socket forwarded
-# over ssh, the VM deleted afterwards). Every docker recipe refuses to run
-# outside it (exit 2). `just docker-vm test-services ubuntu2404`
-docker-vm +recipe:
-    bash scripts/site/run.sh docker-vm.sh run -- just {{recipe}}
+# The edge cell on every tests/plans.rs distro, one after another, on one docker
+# endpoint (scripts/test-edge-matrix.sh cells): the manual matrix, which the site
+# owning the machines starts. omarchy has no stock image and prints `SKIP
+# omarchy`. Same endpoint and guard as test-edge-cell.
+test-edge-cells:
+    bash scripts/site/run.sh lib/docker-guard.sh
+    bash scripts/test-edge-matrix.sh cells
 
 # The ansible commit the ports were made from (../tp_roles/conversion/SOURCE at
 # port time). The oracle compares against it, not ansible master.
@@ -110,8 +105,8 @@ test-services distro:
     bash scripts/site/run.sh lib/docker-guard.sh
     DI_SHA=${DI_SHA:-{{ported_docker_images}}} bash scripts/test-services.sh {{distro}}
 
-# Goal-3 check, a proof of the SSH transport: a fresh VM made with
-# ~/repos/jaredeh/vmtool, container/<container> applied twice over SSH (run 1
+# Goal-3 check, a proof of the SSH transport: a fresh VM from the TP_MACHINES
+# provider, container/<container> applied twice over SSH (run 1
 # exits 0, run 2 STATUS ok and CHANGED 0), then the VM deleted and checked gone
 # (unless --keep is passed to the script). The production acceptance runner
 # was retired; this script does not compare against a container record.

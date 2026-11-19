@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # The manual edge matrix (T97f): the edge cell (scripts/test-edge.sh cell) on
-# every tests/plans.rs distro, one after another, in ONE tp-* VM. Not a goal
-# gate: Jared starts it (`just test-edge-matrix`). The goal gate stays `just
-# test-edge`, ubuntu2404 only.
+# every tests/plans.rs distro, one after another, on ONE docker endpoint (the
+# daemon of a disposable machine). Not a goal gate: Jared starts it. The goal
+# gate stays `just test-edge`, ubuntu2404 only. The matrix is started by the
+# site that owns the machines: it makes the machine and runs this repo's
+# `just test-edge-cells` against its daemon, which calls `cells` below.
 #
-#   scripts/test-edge-matrix.sh run        on this machine: refuses when run inside
-#       a docker-vm VM (TP_DOCKER_VM set). Then `just musl` (build/tp-basic) and
-#       one harness `docker-vm.sh run` (a machine from the TP_MACHINES provider)
-#       whose command is this script's `cells`.
-#   scripts/test-edge-matrix.sh cells      inside that VM only (the docker guard
+#   scripts/test-edge-matrix.sh cells      with a docker endpoint only (the docker guard
 #       first): for each distro in tests/plans.rs order, `test-edge.sh cell
 #       <distro>` with its own 10/30 minute clock. omarchy has no stock image:
 #       it prints `SKIP omarchy`, is not baked from ../docker_images and fails
@@ -35,18 +33,6 @@ matrix_distros() {
     d=$(sed -n '/^const DISTROS/,/^];/p' "$ROOT/tests/plans.rs" | grep -oE '"[a-z0-9]+"' | tr -d '"')
     [[ -n $d ]] || die "no DISTROS in tests/plans.rs"
     printf '%s\n' "$d"
-}
-
-matrix_build() { (cd "$ROOT" && just musl); }
-matrix_boot() {
-    bash "$TP_HARNESS/docker-vm.sh" run -- bash "$ROOT/scripts/test-edge-matrix.sh" cells
-}
-
-matrix_run() {
-    [[ -z ${TP_DOCKER_VM:-} ]] || die "refusing: TP_DOCKER_VM=$TP_DOCKER_VM is set, so this is already inside a docker-vm VM; the matrix boots its own, one VM at a time"
-    echo "=== building build/tp-basic ==="
-    matrix_build
-    matrix_boot
 }
 
 # matrix_cell <distro> : one edge cell, its output kept per distro.
@@ -130,30 +116,7 @@ matrix_self_test() {
     [[ $rc -eq 0 ]] && grep -q 'SKIP omarchy' "$t/cells.out" && ok "cells: all pass, omarchy skipped: exit 0" || bad "cells: all pass gave exit $rc"
     rc=0
     env -u TP_DOCKER_VM -u DOCKER_HOST PATH="$t/nodocker:$PATH" bash "$self" cells >"$t/o" 2>&1 || rc=$?
-    [[ $rc -eq 2 ]] && grep -q 'docker workloads run only on a disposable daemon' "$t/o" && ok "cells: outside docker-vm, the guard refuses (exit 2)" || bad "cells: outside docker-vm exit $rc"
-
-    # run: builds, then boots one machine; inside a docker-vm VM it refuses
-    # before building or booting (that would be a second machine)
-    mrun() { # name want-rc [env...]
-        local name=$1 want=$2 r=0; shift 2
-        : >"$t/boot.log"
-        (
-            for e in "$@"; do export "${e?}"; done
-            source "$self"
-            matrix_build() { echo build >>"$t/boot.log"; }
-            matrix_boot() { echo boot >>"$t/boot.log"; }
-            matrix_run
-        ) >"$t/run.out" 2>&1 || r=$?
-        if [[ $r -eq $want ]]; then ok "$name (exit $r)"; else bad "$name: exit $r, wanted $want"; sed 's/^/     | /' "$t/run.out" | tail -6; fi
-    }
-    mrun "run: builds, boots one machine" 0
-    [[ $(grep -cx boot "$t/boot.log") -eq 1 && $(grep -cx build "$t/boot.log") -eq 1 ]] && ok "run: one build, exactly one boot" || bad "run: boots $(grep -cx boot "$t/boot.log")"
-    mrun "run: inside a docker-vm VM refuses (that would be a second machine)" 2 TP_DOCKER_VM=docker-x
-    [[ ! -s $t/boot.log ]] && ok "run: nothing built or booted after the refusal" || bad "run: built or booted after the refusal"
-    # the boot is docker-vm.sh once, running this script's cells
-    if grep -qE '^ *bash "\$TP_HARNESS/docker-vm.sh" run -- bash "\$ROOT/scripts/test-edge-matrix.sh" cells$' "$self" \
-        && [[ $(grep -cE '^ *bash "\$TP_HARNESS/docker-vm.sh" run' "$self") -eq 1 ]]; then ok "run: one docker-vm.sh run, the cells inside it"
-    else bad "run: matrix_boot is not one docker-vm.sh run of the cells"; fi
+    [[ $rc -eq 2 ]] && grep -q 'docker workloads run only on a disposable daemon' "$t/o" && ok "cells: without a labelled daemon, the guard refuses (exit 2)" || bad "cells: without a labelled daemon exit $rc"
     rm -rf "$t"
     return $fails
 }
@@ -161,9 +124,8 @@ matrix_self_test() {
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     case ${1:-} in
         --self-test) matrix_self_test; exit $? ;;
-        run) matrix_run ;;
         cells) matrix_cells ;;
         distros) matrix_distros ;;
-        *) die "usage: test-edge-matrix.sh run | cells | distros | --self-test" ;;
+        *) die "usage: test-edge-matrix.sh cells | distros | --self-test" ;;
     esac
 fi
