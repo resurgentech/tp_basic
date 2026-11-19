@@ -16,9 +16,3 @@ undo_fs|undo_fs|vars/undo_fs.toml|1|
 # test-only (src/playbooks/local_user.rs): as_user over --local, run inside the
 # VM by the copied musl tp-basic (T120).
 local_user|local_user|vars/local_user.toml|1|
-# the labtwo playbook (src/playbooks/labtwo.rs, T158): kernel_build's
-# toolchain, rust_build, docker and libvirt do not fit the image's disk.
-labtwo|labtwo|vars/labtwo_vm.toml|1|40
-# the labtwo playbook in servers and gpu_servers (T159): cuda's small lists
-# (vars/labtwo_gpu_vm.toml) on a VM without a GPU.
-labtwo_gpu|labtwo|vars/labtwo_gpu_vm.toml|1|40

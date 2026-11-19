@@ -3,5 +3,3 @@
 
 pub mod edge;
 pub mod edge_extra;
-pub mod h11ssl_reboot_fix;
-pub mod maasfix;

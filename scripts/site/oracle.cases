@@ -1,11 +1,8 @@
 # test-vm-oracle.sh's cases (the harness: telepatch/scripts/harness/test-vm-oracle.sh).
 # case|ansible playbook|run name|vars file|extra vars|state users|roles|preseed|wrapper play name
 #
-# labtwo_<role>: one role of ansible_labtwo_2's labtwo.yml; see oracle-checks.sh.
-# The one-role cases of the shared library roles (systemd_time, root_user,
-# hashicorp_packer, cuda) are ../tp_roles' (its scripts/site/oracle.cases).
-labtwo_maasfix|playbooks/tp_labtwo_maasfix.yml|labtwo_maasfix|vars/container.toml|{}||maasfix|scripts/oracle-preseed/labtwo_maasfix.sh|labtwo, maasfix
-labtwo_h11ssl_reboot_fix|playbooks/tp_labtwo_h11ssl_reboot_fix.yml|labtwo_h11ssl_reboot_fix|vars/container.toml|{}||H11SSL_reboot_fix||labtwo, H11SSL_reboot_fix
+# The one-role cases of the shared library roles are ../tp_roles'; those of the
+# other sites' own roles are in those sites' repos.
 dev_base|playbooks/container/dev_base.yml|container/dev_base|vars/container.toml|{"admin_users":["root"],"vnc_users":["root"],"full_users":["root"]}||||
 # the roles of playbooks/dev_desktop.yml that were kept as ports
 dev_desktop_kept|playbooks/tp_dev_desktop_kept.yml|dev_desktop_kept|vars/desktop.toml|{"admin_users":["bot","tpdev"],"default_password":""}|bot,tpdev|admin_users tmux||dev_desktop, kept roles

@@ -1,38 +1,7 @@
 //! `#[role]` registers each role in the binary (telepatch `roles()`), which
 //! `run --only` checks names against before any host is contacted. The
-//! library's 15 roles are checked in `tp_roles`' companion; here the site's
-//! own roles, and that the library's reach the site's binary.
-
-#[test]
-fn roles_holds_h11ssl_reboot_fix() {
-    let _ = tp_basic::roles::h11ssl_reboot_fix::h11ssl_reboot_fix::<tp_basic::vars::Vars>;
-    assert!(telepatch::roles().contains(&"h11ssl_reboot_fix"));
-}
-
-/// Every role the `labtwo` playbook calls (`run --only` names them).
-#[test]
-fn roles_holds_every_labtwo_role() {
-    let _ = tp_basic::playbooks::labtwo::labtwo_entry;
-    for r in [
-        "maasfix",
-        "h11ssl_reboot_fix",
-        "admin_users",
-        "root_user",
-        "dev_common",
-        "src_repos",
-        "kernel_build",
-        "docker",
-        "vm_server",
-        "hashicorp_packer",
-        "rust_build",
-        "tmux",
-        "systemd_time",
-        "cuda",
-    ] {
-        assert!(telepatch::roles().contains(&r), "{r}");
-    }
-    assert!(!telepatch::roles().contains(&"zsh"));
-}
+//! library's 15 roles are checked in `tp_roles`' companion, and another
+//! site's own roles in its repo; here, that no role reads the site's `Vars`.
 
 /// No role reads the site's `Vars` (T176): each takes its own section as an
 /// argument, so it is generic over the site's vars type.
