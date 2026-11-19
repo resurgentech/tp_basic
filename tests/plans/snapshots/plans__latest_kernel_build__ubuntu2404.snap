@@ -201,20 +201,7 @@ role dev_common
       |   fi
       | fi
 role src_repos
-  #10 file as shell:root reads [] writes [file:/etc/apt/sources.list.d/ubuntu-src.sources] post [file:/etc/apt/sources.list.d/ubuntu-src.sources=Exists(false)]
-      | [ "${__tp_hv-}" = fe76955f7a14ddf7 ] && declare -F tp_save >/dev/null || { echo "telepatch: shell helpers missing or stale (want fe76955f7a14ddf7)" >&2; exit 125; }
-      | rc=0; changed=0
-      | tp_p='/etc/apt/sources.list.d/ubuntu-src.sources'
-      | tp_was "$tp_p"
-      | if [ -e "$tp_p" ] || [ -L "$tp_p" ]; then
-      |   tp_gate "$tp_p" || rc=1
-      |   if [ "$rc" -eq 0 ]; then
-      |     if [ -n "$tp_bd" ]; then tp_try "$tp_p" "$tp_bd/old" mv -- "$tp_p" "$tp_bd/old"; else rm -rf -- "$tp_p"; fi
-      |     rc=$?
-      |     if [ "$rc" -eq 0 ]; then changed=1; else tp_bk=; fi
-      |   fi
-      | fi
-  #11 distro_repos as shell:root reads [] writes [file:/etc/apt/sources.list.d/ubuntu.sources, repo:distro_repos] post [file:/etc/apt/sources.list.d/ubuntu.sources=Exists(true), repo:distro_repos=Exists(true)]
+  #10 distro_repos as shell:root reads [] writes [file:/etc/apt/sources.list.d/ubuntu.sources, repo:distro_repos] post [file:/etc/apt/sources.list.d/ubuntu.sources=Exists(true), repo:distro_repos=Exists(true)]
       | [ "${__tp_hv-}" = fe76955f7a14ddf7 ] && declare -F tp_save >/dev/null || { echo "telepatch: shell helpers missing or stale (want fe76955f7a14ddf7)" >&2; exit 125; }
       | tp_p='/etc/apt/sources.list.d/ubuntu.sources'
       | tp_render() { sed -E '/^[Tt][Yy][Pp][Ee][Ss]:/{/[[:blank:]:]deb-src([[:blank:]]|\r?$)/!s/[[:blank:]]*(\r?)$/ deb-src\1/}' -- "$1"; }
@@ -235,7 +222,7 @@ role src_repos
       | }
       | tp_enable || rc=1
 role kernel_build
-  #14 pkg as shell:root reads [] writes [*]
+  #13 pkg as shell:root reads [] writes [*]
       | rc=0; changed=0; installed=()
       | tp_want=('linux')
       | tp_missing=()
@@ -251,7 +238,7 @@ role kernel_build
       |   if [ "$rc" -eq 0 ] && grep -Eq '[1-9][0-9]* newly installed' "$tp_out"; then changed=1; fi
       |   rm -f "$tp_out"
       | fi
-  #15 pkg as shell:root reads [] writes [pkg:binutils-dev, pkg:clang, pkg:dwarves, pkg:equivs, pkg:g++, pkg:libbabeltrace-dev, pkg:libperl-dev, pkg:libpython3-dev, pkg:libssl-dev, pkg:libzstd-dev, pkg:lld, pkg:llvm, pkg:musl-tools, pkg:pkg-config, pkg:python3-lxml, pkg:systemtap-sdt-dev] post [pkg:binutils-dev=Installed, pkg:clang=Installed, pkg:dwarves=Installed, pkg:equivs=Installed, pkg:g++=Installed, pkg:libbabeltrace-dev=Installed, pkg:libperl-dev=Installed, pkg:libpython3-dev=Installed, pkg:libssl-dev=Installed, pkg:libzstd-dev=Installed, pkg:lld=Installed, pkg:llvm=Installed, pkg:musl-tools=Installed, pkg:pkg-config=Installed, pkg:python3-lxml=Installed, pkg:systemtap-sdt-dev=Installed]
+  #14 pkg as shell:root reads [] writes [pkg:binutils-dev, pkg:clang, pkg:dwarves, pkg:equivs, pkg:g++, pkg:libbabeltrace-dev, pkg:libperl-dev, pkg:libpython3-dev, pkg:libssl-dev, pkg:libzstd-dev, pkg:lld, pkg:llvm, pkg:musl-tools, pkg:pkg-config, pkg:python3-lxml, pkg:systemtap-sdt-dev] post [pkg:binutils-dev=Installed, pkg:clang=Installed, pkg:dwarves=Installed, pkg:equivs=Installed, pkg:g++=Installed, pkg:libbabeltrace-dev=Installed, pkg:libperl-dev=Installed, pkg:libpython3-dev=Installed, pkg:libssl-dev=Installed, pkg:libzstd-dev=Installed, pkg:lld=Installed, pkg:llvm=Installed, pkg:musl-tools=Installed, pkg:pkg-config=Installed, pkg:python3-lxml=Installed, pkg:systemtap-sdt-dev=Installed]
       | rc=0; changed=0; installed=()
       | tp_want=('libperl-dev' 'libzstd-dev' 'libpython3-dev' 'binutils-dev' 'equivs' 'dwarves' 'systemtap-sdt-dev' 'libbabeltrace-dev' 'python3-lxml' 'clang' 'llvm' 'lld' 'g++' 'libssl-dev' 'pkg-config' 'musl-tools')
       | tp_missing=()
@@ -271,9 +258,9 @@ role kernel_build
       |     if [ "$rc" -eq 0 ]; then changed=1; installed=("${tp_missing[@]}"); fi
       |   fi
       | fi
-      merged from kernel_build #15, rust_build #18
+      merged from kernel_build #14, rust_build #17
 role rust_build
-  #19 pkg[rustup] as login:root reads [] writes [*] post [pkg:rustup:root:stable=Installed, pkg:rustup:root:stable/component/rust-src=Installed, pkg:rustup:root:stable/target/x86_64-unknown-linux-musl=Installed]
+  #18 pkg[rustup] as login:root reads [] writes [*] post [pkg:rustup:root:stable=Installed, pkg:rustup:root:stable/component/rust-src=Installed, pkg:rustup:root:stable/target/x86_64-unknown-linux-musl=Installed]
       | rc=0; changed=0; installed=()
       | tp_tc='stable'
       | tp_prof='default'
@@ -347,8 +334,8 @@ role rust_build
       |     fi
       |   fi
       | fi
-      merged from rust_build #19, rust_kernel #24
-  #20 pkg[cargo] as login:root reads [] writes [pkg:cargo:root:cargo-deb, pkg:cargo:root:cargo-generate-rpm, home:root] post [pkg:cargo:root:cargo-deb=Installed, pkg:cargo:root:cargo-generate-rpm=Installed]
+      merged from rust_build #18, rust_kernel #23
+  #19 pkg[cargo] as login:root reads [] writes [pkg:cargo:root:cargo-deb, pkg:cargo:root:cargo-generate-rpm, home:root] post [pkg:cargo:root:cargo-deb=Installed, pkg:cargo:root:cargo-generate-rpm=Installed]
       | rc=0; changed=0; installed=()
       | tp_want=('cargo-deb' 'cargo-generate-rpm')
       | declare -A tp_before=() tp_after=() tp_wantv=()
@@ -378,7 +365,7 @@ role rust_build
       |   fi
       | fi
 role rust_kernel
-  #23 pkg as shell:root reads [] writes [pkg:libclang-dev] post [pkg:libclang-dev=Installed]
+  #22 pkg as shell:root reads [] writes [pkg:libclang-dev] post [pkg:libclang-dev=Installed]
       | rc=0; changed=0; installed=()
       | tp_want=('libclang-dev')
       | tp_missing=()
@@ -398,7 +385,7 @@ role rust_kernel
       |     if [ "$rc" -eq 0 ]; then changed=1; installed=("${tp_missing[@]}"); fi
       |   fi
       | fi
-  #25 pkg[cargo] as login:root reads [] writes [pkg:cargo:root:bindgen-cli, home:root] post [pkg:cargo:root:bindgen-cli=Installed]
+  #24 pkg[cargo] as login:root reads [] writes [pkg:cargo:root:bindgen-cli, home:root] post [pkg:cargo:root:bindgen-cli=Installed]
       | rc=0; changed=0; installed=()
       | tp_want=('bindgen-cli')
       | declare -A tp_before=() tp_after=() tp_wantv=()
