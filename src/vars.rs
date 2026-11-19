@@ -14,12 +14,9 @@
 
 use serde::{Deserialize, Serialize};
 use tp_roles_base::admin_users::AdminUsersVars;
-use tp_roles_base::cuda::CudaVars;
 use tp_roles_base::docker::DockerVars;
-use tp_roles_base::hashicorp_packer::HashicorpPackerVars;
 use tp_roles_base::rust_build::RustBuildVars;
 use tp_roles_base::rust_kernel::RustKernelVars;
-use tp_roles_base::systemd_time::SystemdTimeVars;
 use tp_roles_base::vm_server::VmServerVars;
 
 /// `playbooks/desktop.rs` `services_vm` (test-only, not a role): the vars
@@ -78,9 +75,6 @@ pub struct Vars {
     pub vm_server: VmServerVars,
     pub rust_kernel: RustKernelVars,
     pub rust_build: RustBuildVars,
-    pub hashicorp_packer: HashicorpPackerVars,
-    pub cuda: CudaVars,
-    pub systemd_time: SystemdTimeVars,
     pub services_vm: ServicesVmVars,
     pub reboot_vm: RebootVmVars,
 }

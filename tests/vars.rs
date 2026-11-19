@@ -129,3 +129,35 @@ fn only_the_test_playbooks_supply_defaults() {
         );
     }
 }
+
+#[test]
+fn the_dropped_sections_are_errors_naming_the_file_and_line() {
+    // cuda, hashicorp_packer and systemd_time are not tp_basic's (T190)
+    for section in ["cuda", "hashicorp_packer", "systemd_time"] {
+        let m = load::<Vars>(
+            "v.toml",
+            &format!("admin_users = [\"root\"]\n[{section}]\n"),
+            "",
+        )
+        .unwrap_err();
+        assert!(m.starts_with("v.toml:2:") && m.contains(section), "{m}");
+    }
+}
+
+#[test]
+fn a_top_level_iana_tz_is_an_error_naming_the_file_and_line() {
+    // no tp_basic role has the key since systemd_time left (T190)
+    let m = load::<Vars>(
+        "v.toml",
+        "admin_users = [\"root\"]\niana_tz = \"Etc/UTC\"\n",
+        "",
+    )
+    .unwrap_err();
+    assert!(m.starts_with("v.toml:2:") && m.contains("iana_tz"), "{m}");
+}
+
+#[test]
+fn a_top_level_admin_users_still_reaches_admin_users() {
+    let v: Vars = load("v", "admin_users = [\"x\"]\n", "").unwrap();
+    assert_eq!(v.admin_users.admin_users, users(&["x"]));
+}
