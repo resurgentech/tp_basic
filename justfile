@@ -36,16 +36,18 @@ musl:
 dist:
     bash scripts/dist.sh
 
-# Self-tests of the comparison logic (scripts/lib/compare.sh), the VM oracle,
-# test-vm.sh, docker-vm.sh's arguments and the docker guard (no daemon, VM or
-# network: a stub docker). The production acceptance runners were retired.
+# Self-tests of the comparison logic, the VM oracle, test-vm.sh, docker-vm.sh's
+# arguments and the docker guard (no daemon, VM or network: a stub docker). The
+# harness scripts are telepatch's (../telepatch/scripts/harness), run here with
+# this repo's case tables and checks (scripts/site/). The production acceptance
+# runners were retired.
 test-oracle-selftest:
-    bash scripts/lib/compare.sh --self-test
+    bash scripts/site/run.sh lib/compare.sh --self-test
     bash scripts/check-conversion.sh --self-test
-    bash scripts/test-vm-oracle.sh --self-test
-    bash scripts/test-vm.sh --self-test
-    bash scripts/docker-vm.sh --self-test
-    bash scripts/lib/docker-guard.sh --self-test
+    bash scripts/site/run.sh test-vm-oracle.sh --self-test
+    bash scripts/site/run.sh test-vm.sh --self-test
+    bash scripts/site/run.sh docker-vm.sh --self-test
+    bash scripts/site/run.sh lib/docker-guard.sh --self-test
     bash scripts/test-edge.sh --self-test
     bash scripts/test-edge-matrix.sh --self-test
 
@@ -64,7 +66,7 @@ test-edge distro="ubuntu2404":
 # else). Any tests/plans.rs distro with a stock image (all but omarchy).
 # Budget 10 minutes, hard stop 30. `just docker-vm test-edge-cell ubuntu2404`
 test-edge-cell distro:
-    bash scripts/lib/docker-guard.sh
+    bash scripts/site/run.sh lib/docker-guard.sh
     bash scripts/test-edge.sh cell {{distro}}
 
 # The manual edge matrix (scripts/test-edge-matrix.sh). Not a goal gate; Jared
@@ -75,11 +77,11 @@ test-edge-matrix:
     bash scripts/test-edge-matrix.sh run
 
 # Run a docker recipe of this justfile against the daemon of a fresh 1 GiB
-# tp-* VM (scripts/docker-vm.sh: docker.io in ubuntu2404, the socket forwarded
+# tp-* VM (the harness's docker-vm.sh: docker.io in ubuntu2404, the socket forwarded
 # over ssh, the VM deleted afterwards). Every docker recipe refuses to run
 # outside it (exit 2). `just docker-vm test-services ubuntu2404`
 docker-vm +recipe:
-    bash scripts/docker-vm.sh run -- just {{recipe}}
+    bash scripts/site/run.sh docker-vm.sh run -- just {{recipe}}
 
 # The ansible commit the ports were made from (conversion/SOURCE at port
 # time). The oracle compares against it, not ansible master.
@@ -96,7 +98,7 @@ ported_docker_images := "5df316b67429370105efec0e5c5ac29a6ccbd71a"
 # when the second run shows CHANGED 0.
 # `just test-idempotent ubuntu2404 dev_base`
 test-idempotent distro container:
-    bash scripts/lib/docker-guard.sh
+    bash scripts/site/run.sh lib/docker-guard.sh
     DI_SHA=${DI_SHA:-{{ported_docker_images}}} bash scripts/test-idempotent.sh {{distro}} {{container}}
 
 # svc proof in an init-less container (plain `sleep infinity`, `docker exec`,
@@ -106,7 +108,7 @@ test-idempotent distro container:
 # print enabled afterwards wherever systemctl exists.
 # `just test-services ubuntu2404`
 test-services distro:
-    bash scripts/lib/docker-guard.sh
+    bash scripts/site/run.sh lib/docker-guard.sh
     DI_SHA=${DI_SHA:-{{ported_docker_images}}} bash scripts/test-services.sh {{distro}}
 
 # Goal-3 check, a proof of the SSH transport: a fresh VM made with
@@ -123,7 +125,7 @@ test-services distro:
 # and `reboot_vm` (reboot marks and the barrier,
 # five runs, `--reboot never` on run 3).
 test-vm distro playbook:
-    bash scripts/test-vm.sh {{distro}} {{playbook}}
+    bash scripts/site/run.sh test-vm.sh {{distro}} {{playbook}}
 
 # On demand: Ansible against telepatch on a VM. The production acceptance
 # runner was retired. Not part of any default gate.
@@ -135,4 +137,4 @@ test-vm distro playbook:
 # two-role playbook into its own export; captures add the user and sudoers
 # sections; intended differences in tests/oracle/intended/dev_desktop_kept.txt).
 test-vm-oracle distro container:
-    ANSIBLE_SHA=${ANSIBLE_SHA:-{{ported_ansible}}} bash scripts/test-vm-oracle.sh {{distro}} {{container}}
+    ANSIBLE_SHA=${ANSIBLE_SHA:-{{ported_ansible}}} bash scripts/site/run.sh test-vm-oracle.sh {{distro}} {{container}}

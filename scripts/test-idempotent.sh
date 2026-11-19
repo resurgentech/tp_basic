@@ -23,9 +23,12 @@ source "$ROOT/scripts/lib/dist-input.sh"
 
 die() { echo "test-idempotent: $*" >&2; exit 2; }
 
-# docker only in a tp-* VM (scripts/docker-vm.sh): refused before anything else
-# shellcheck source=lib/docker-guard.sh
-source "$ROOT/scripts/lib/docker-guard.sh"
+# docker only in a tp-* VM (the harness's docker-vm.sh): refused before anything else
+# the shared harness (../telepatch/scripts/harness) and this repo's config for it
+# shellcheck source=site/site.sh
+source "$ROOT/scripts/site/site.sh"
+# shellcheck source=/dev/null
+source "$TP_HARNESS/lib/docker-guard.sh"
 docker_guard
 
 distro=${1:-}; container=${2:-}

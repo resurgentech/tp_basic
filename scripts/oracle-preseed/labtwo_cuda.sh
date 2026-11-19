@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pre-seed for the labtwo_cuda oracle case (scripts/test-vm-oracle.sh): runs as
+# Pre-seed for the labtwo_cuda oracle case (the harness's test-vm-oracle.sh): runs as
 # root on both VMs before either side. The Ansible role's toolkit task notifies
 # `systemctl restart docker`, which fails where no docker unit exists, so both
 # VMs get docker.io first (a host that runs the cuda role has docker, as the

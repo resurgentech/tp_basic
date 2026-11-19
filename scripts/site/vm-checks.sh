@@ -1,7 +1,14 @@
-#!/usr/bin/env bash
-# VM check over SSH, a proof of the SSH transport: create a fresh VM with
-# ~/repos/jaredeh/vmtool, apply a playbook to it twice with
-# `tp-basic run --host`, and delete the VM. The playbooks (playbook_config):
+# shellcheck shell=bash
+# tp_basic's checks for the harness's test-vm.sh (../../telepatch/scripts/harness/
+# test-vm.sh reads this file through TP_VM_CHECKS; scripts/site/site.sh sets it).
+# The cases and their working checks; the runner, the VM lifecycle and the
+# comparison live in the harness. The case table is scripts/site/vm.cases.
+#
+# Cases: dev_base (container/dev_base, vars/container.toml, 1 GiB; the
+# production acceptance runner was retired, so this does not compare it to a
+# container record) and dev_desktop (vars/desktop.toml, 1 GiB, 30 GB disk;
+# after run 2 the per-user working checks below gate).
+#
 # dev_base (container/dev_base, vars/container.toml, 1 GiB; the production
 # acceptance runner was retired, so this script does not compare it to a
 # container record) and dev_desktop (vars/desktop.toml, 1 GiB, 30 GB disk;
@@ -122,170 +129,6 @@
 # refused on this machine (no sudo rights for tpnologin, or a login shell
 # that refuses, such as nologin)`. The VM is deleted at the end.
 #
-#   scripts/test-vm.sh [--keep] <distro> <playbook>   (ubuntu2404; dev_base, dev_desktop, services_vm, reboot_vm, undo_fs, local_user, labtwo or labtwo_gpu)
-#   scripts/test-vm.sh --self-test
-#
-# Needs: build/tp-basic (`just musl`). This script does not read a container
-# record. dev_base is a different playbook from the edge cell.
-#
-# The VM is named tp-<container>-<UTC stamp>; a trap deletes that one VM on
-# every exit unless --keep, then checks `vmtool list` no longer shows it. The
-# SSH key is vmtool's, used in place from .machines/veritech04/<vm>/ and never
-# copied; tp-basic and every guest command reach the guest through vmtool's
-# tunnel (ProxyCommand, scripts/lib/vm.sh). The VM is created, commissioned
-# and checked on veritech04 before bot is onboarded (vm_up).
-#
-# The comparison with the docker oracle's record is NON-GATING, a report only:
-# containers and VMs differ in structure (systemd, kernel, udev, cloud-init, a
-# slimmer base), so a useful playbook cannot be expected to add the same
-# packages to both (seen: binfmt-support, a Recommends the VM satisfies with
-# systemd). It prints, for `packages`, `pip` and `/usr/local/bin` by name and
-# architecture, what the oracle added and the VM lacks, what the run added and
-# the oracle lacks, the apt-sources diff and the count of version
-# differences. Equivalence of Ansible and telepatch on a VM is
-# a separate check, scripts/test-vm-oracle.sh (`just test-vm-oracle`). The VM
-# lifecycle (create, commission, onboard, wait, apt-get update, delete) is scripts/lib/vm.sh.
-#
-# Outputs (gitignored): build/test-vm/<container>-<distro>/
-#   create.log, onboard.log, wait.log, prep.log, vm-pre.state, vm-post.state, vm-post.versions,
-#   run1.jsonl, run2.jsonl, run1.out, run2.out, known_hosts, comparison.txt
-set -euo pipefail
-
-ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-VM_TAG=test-vm
-
-die() { echo "test-vm: $*" >&2; exit 2; }
-
-# the VM lifecycle: vmtool, vm_ip, vm_listed, vm_up, sshv, vm_state, vm_cleanup
-# shellcheck source=lib/vm.sh
-source "$ROOT/scripts/lib/vm.sh"
-
-# ---- the comparison (also used by --self-test) -----------------------------
-
-GATED='^(packages|pip|/usr/local/bin)$'
-
-# items <state> : "<section>|<item>" for every line of a gated section.
-items() {
-    awk -v gated="$GATED" '
-        /^== .* ==$/ { s = substr($0, 4, length($0) - 6); next }
-        s ~ gated && NF { print s "|" $0 }
-    ' "$1" | LC_ALL=C sort -u
-}
-
-# section <state> <name> : the lines of one section.
-section_of() {
-    awk -v want="$2" '
-        /^== .* ==$/ { s = substr($0, 4, length($0) - 6); next }
-        s == want { print }
-    ' "$1"
-}
-
-# compare_vm <oracle dir> <vm dir> : reads base.state and telepatch.state from
-# the oracle dir, vm-pre.state and vm-post.state from the vm dir; writes and
-# prints <vm dir>/comparison.txt. A report only: it always returns 0.
-compare_vm() {
-    local o=$1 v=$2 t
-    t=$(mktemp -d)
-    items "$o/base.state" >"$t/base"
-    items "$o/telepatch.state" >"$t/oracle"
-    items "$v/vm-pre.state" >"$t/pre"
-    items "$v/vm-post.state" >"$t/post"
-    LC_ALL=C comm -23 "$t/oracle" "$t/base" >"$t/oracle-added"
-    LC_ALL=C comm -23 "$t/post" "$t/pre" >"$t/vm-added"
-    LC_ALL=C comm -23 "$t/oracle-added" "$t/post" >"$t/missing"
-    LC_ALL=C comm -23 "$t/vm-added" "$t/oracle" >"$t/extra"
-    {
-        echo "NON-GATING: comparison with the docker oracle's record"
-        echo "(containers and VMs differ in structure: systemd, kernel, udev, cloud-init, a slimmer base)"
-        echo "oracle added $(wc -l <"$t/oracle-added") items; the run added $(wc -l <"$t/vm-added") items to the VM"
-        if [[ -s $t/missing ]]; then
-            echo "the oracle added these, the VM lacks them after the run ($(wc -l <"$t/missing")):"
-            sed 's/^/  - /' "$t/missing"
-        else
-            echo "everything the oracle added is on the VM"
-        fi
-        if [[ -s $t/extra ]]; then
-            echo "the run added these, the oracle's telepatch image lacks them ($(wc -l <"$t/extra")):"
-            sed 's/^/  + /' "$t/extra"
-        else
-            echo "everything the run added is in the oracle"
-        fi
-        echo "the VM had $(wc -l <"$t/pre") gated items before the run ($(LC_ALL=C comm -23 "$t/pre" "$t/oracle" | wc -l) of them not in the oracle image)"
-        if diff -u --label oracle-sources --label vm-sources \
-            <(section_of "$o/telepatch.state" "apt sources") \
-            <(section_of "$v/vm-post.state" "apt sources") >"$t/sources.diff"; then
-            echo "apt sources identical"
-        else
-            echo "apt sources differ (oracle vs VM after the run):"
-            sed 's/^/  /' "$t/sources.diff"
-        fi
-        if [[ -f $o/telepatch.versions && -f $v/vm-post.versions ]]; then
-            # versions of the oracle-added packages, both sides
-            local want
-            want=$(sed -n 's/^packages|//p' "$t/oracle-added" | awk '{print $1 " " $2}')
-            if [[ -n $want ]]; then
-                section_of "$o/telepatch.versions" packages | awk 'NR==FNR{w[$1" "$2]=1; next} ($1" "$2) in w' <(echo "$want") - | LC_ALL=C sort >"$t/ov"
-                section_of "$v/vm-post.versions" packages | awk 'NR==FNR{w[$1" "$2]=1; next} ($1" "$2) in w' <(echo "$want") - | LC_ALL=C sort >"$t/vv"
-                local n
-                n=$(diff "$t/ov" "$t/vv" | grep -c '^>' || true)
-                echo "$n oracle-added packages have another version on the VM"
-            fi
-        fi
-    } | tee "$v/comparison.txt"
-    rm -f "$t"/*
-    rmdir "$t"
-    return 0
-}
-
-# oracle_report <oracle dir> <vm dir> : the comparison when the oracle record
-# exists, else the skip line. Always returns 0.
-oracle_report() {
-    local o=$1 v=$2
-    if [[ ! -f $o/base.state || ! -f $o/telepatch.state ]]; then
-        echo "NON-GATING: no oracle record (the production acceptance runner was retired)"
-        return 0
-    fi
-    compare_vm "$o" "$v"
-}
-
-# ---- the playbooks this script runs, and the working checks ---------------------
-
-# playbook_config <playbook> : the allowlist. Sets PB_NAME (the registered
-# playbook), PB_VARS (relative to the repo), PB_ORACLE (0: the production
-# acceptance runner was retired, and this script does not compare against a
-# container record), PB_MEMORY (GiB) and PB_DISK (GB, empty for the image's
-# size). Returns 1 for any other name.
-playbook_config() {
-    case $1 in
-        dev_base) PB_NAME=container/dev_base PB_VARS=vars/container.toml PB_ORACLE=0 PB_MEMORY=1 PB_DISK= ;;
-        # docker, libvirt, Go, Node and two rustup trees do not fit the
-        # image's own disk, and the libvirt and docker daemons want memory.
-        dev_desktop) PB_NAME=dev_desktop PB_VARS=vars/desktop.toml PB_ORACLE=0 PB_MEMORY=1 PB_DISK=30 ;;
-        # test-only (src/playbooks/desktop.rs): a few units, nothing is
-        # installed, so the image's own disk is plenty.
-        services_vm) PB_NAME=services_vm PB_VARS=vars/services_vm.toml PB_ORACLE=0 PB_MEMORY=1 PB_DISK= ;;
-        # test-only (src/playbooks/reboot.rs): two files and the reboot
-        # barrier between them, nothing installed.
-        reboot_vm) PB_NAME=reboot_vm PB_VARS=vars/reboot_vm.toml PB_ORACLE=0 PB_MEMORY=1 PB_DISK= ;;
-        # test-only (src/playbooks/undo.rs): a file and two directories, one
-        # target on a 64 MiB loop-mounted image the setup makes in the VM.
-        undo_fs) PB_NAME=undo_fs PB_VARS=vars/undo_fs.toml PB_ORACLE=0 PB_MEMORY=1 PB_DISK= ;;
-        # test-only (src/playbooks/local_user.rs): as_user over --local, run
-        # inside the VM by the copied musl tp-basic (T120).
-        local_user) PB_NAME=local_user PB_VARS=vars/local_user.toml PB_ORACLE=0 PB_MEMORY=1 PB_DISK= ;;
-        # the labtwo playbook (src/playbooks/labtwo.rs, T158): kernel_build's
-        # toolchain, rust_build, docker and libvirt do not fit the image's disk.
-        labtwo) PB_NAME=labtwo PB_VARS=vars/labtwo_vm.toml PB_ORACLE=0 PB_MEMORY=1 PB_DISK=40 ;;
-        # the labtwo playbook in servers and gpu_servers (T159): cuda's small
-        # lists (vars/labtwo_gpu_vm.toml) on a VM without a GPU.
-        labtwo_gpu) PB_NAME=labtwo PB_VARS=vars/labtwo_gpu_vm.toml PB_ORACLE=0 PB_MEMORY=1 PB_DISK=40 ;;
-        *) return 1 ;;
-    esac
-}
-
-# vm_name_for <playbook> <stamp> : the VM's name, tp-<playbook>-<stamp>, with
-# every `_` of the playbook as `-` (vm.sh accepts only tp-[a-z0-9-]+).
-vm_name_for() { echo "tp-${1//_/-}-$2"; }
 
 # desktop_secret_vars <dest> : a copy of vars/desktop.toml whose password is
 # an env reference. The hash stays in TP_TEST_PW_HASH and is not written.
@@ -294,17 +137,6 @@ desktop_secret_vars() {
     printf '\ndefault_password = { env = "TP_TEST_PW_HASH" }\n' >>"$1"
 }
 
-# tpb_ssh_args <key> <known_hosts> : fills TPB_SSH_ARGS, the ssh arguments of
-# `tp-basic run --host bot@<vm>`. The guest is reached through vmtool's tunnel:
-# VM_PROXY_COMMAND (scripts/lib/vm.sh) is passed as the ProxyCommand option,
-# which the telepatch ssh master takes as an ordinary option (only mux channels
-# override ProxyCommand, with their own, to reuse the master).
-tpb_ssh_args() {
-    TPB_SSH_ARGS=(--ssh-key "$1" --ssh-option StrictHostKeyChecking=accept-new
-        --ssh-option UserKnownHostsFile="$2" --ssh-option "ProxyCommand=$VM_PROXY_COMMAND")
-}
-
-# su_tpdev : ssh as bot and `su` to tpdev. The password is stdin of the
 # remote python, never an argument and never printed. Returns 0 when su
 # prints tp-su-ok.
 su_tpdev() {
@@ -473,234 +305,7 @@ groups_have() {
     for g in "$@"; do [[ $have == *" $g "* ]] || return 1; done
 }
 
-# vm_lib_self_test : scripts/lib/vm.sh's memory rule, OOM check and memory
-# report, with sshv replaced by a stub (no VM, no ssh, no vmtool).
-vm_lib_self_test() {
-    local t fails=0 rc
-    t=$(mktemp -d)
-    # every tp-* VM at 1 GiB: vm_up refuses any other size before vmtool runs
-    rc=0; (vmtool() { echo "vmtool ran" >"$t/vmtool"; }; vm_up tp-x "$t" "" 4) >"$t/out" 2>&1 || rc=$?
-    if [[ $rc -eq 2 && ! -e $t/vmtool ]] && grep -q 'every tp-\* VM gets 1 GiB' "$t/out"; then echo "ok   vm_up refuses 4 GiB before vmtool"
-    else echo "FAIL vm_up 4 GiB: exit $rc"; sed 's/^/     | /' "$t/out"; fails=1; fi
-    [[ $VM_MEMORY_GIB == 1 && $VM_SWAP_GIB == 4 ]] && echo "ok   VM_MEMORY_GIB=1 VM_SWAP_GIB=4" || { echo "FAIL VM_MEMORY_GIB=$VM_MEMORY_GIB VM_SWAP_GIB=$VM_SWAP_GIB"; fails=1; }
-    # no script passes any other memory to vm_up or vmtool
-    if grep -nE -- '--memory [^"$]|PB_MEMORY=[^1]' "$ROOT"/scripts/*.sh "$ROOT"/scripts/lib/*.sh | grep -v 'vm_lib_self_test\|grep -nE\|t "unknown flag"'; then
-        echo "FAIL a script asks for another memory size"; fails=1; else echo "ok   no script asks for more than 1 GiB"; fi
-    # the OOM check: a kernel log with an oom-kill
-    local kern=$'[ 812.1] cc1plus invoked oom-killer: gfp_mask=0x140cca\n[ 812.3] Out of memory: Killed process 4242 (cc1plus) total-vm:900000kB\n[ 812.4] oom_reaper: reaped process 4242 (cc1plus)'
-    rc=0; (sshv() { printf '%s\n' "$kern"; }; VM_DEST=bot@192.0.2.7 VM_STEP="run 1: tp-basic run dev_desktop"; vm_oom_check "$t" "") >"$t/out" 2>&1 || rc=$?
-    if [[ $rc -eq 1 ]] && grep -q 'MEMORY FAILURE' "$t/out" && grep -q 'step running: run 1: tp-basic run dev_desktop' "$t/out" \
-        && grep -q 'killed: Killed process 4242 (cc1plus)' "$t/out" && grep -q 'Out of memory: Killed process 4242' "$t/kernel.log"; then
-        echo "ok   oom: line, killed process and step printed, kernel.log kept"
-    else echo "FAIL oom check: exit $rc"; sed 's/^/     | /' "$t/out"; fails=1; fi
-    rc=0; (sshv() { echo '[ 1.0] Linux version 6.8'; }; VM_DEST=bot@192.0.2.7; vm_oom_check "$t" "") >"$t/out" 2>&1 || rc=$?
-    [[ $rc -eq 0 && ! -s $t/out ]] && echo "ok   no oom: silent, 0" || { echo "FAIL no-oom check: exit $rc"; fails=1; }
-    # vm_end: a failure with an OOM returns 3, without one keeps the status
-    rc=0; (sshv() { printf '%s\n' "$kern"; }; VM_DEST=bot@192.0.2.7; vm_end "$t" "" 1) >"$t/out" 2>&1 || rc=$?
-    [[ $rc -eq 3 ]] && echo "ok   vm_end: failure with oom -> 3" || { echo "FAIL vm_end oom: $rc"; fails=1; }
-    rc=0; (sshv() { echo quiet; }; VM_DEST=bot@192.0.2.7; vm_end "$t" "" 0) >"$t/out" 2>&1 || rc=$?
-    [[ $rc -eq 0 ]] && echo "ok   vm_end: success -> 0" || { echo "FAIL vm_end ok: $rc"; fails=1; }
-    # the memory report: peak used = total - free - buff - cache, peak swap
-    local rep=$'== free -m\n               total        used        free      shared  buff/cache   available\nMem:             957         300         400           1         257         657\nSwap:           4095          12        4083\n== swapon --show\nNAME     TYPE SIZE USED PRIO\n/tp-swap file   4G  12M   -2\n== vmstat -S M -s\n 957 M total memory\n== vmstat -n -S M 5 (sampler)\nprocs -----------memory---------- ---swap-- -----io---- -system-- ------cpu-----\n r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st\n 1  0      0    600     20    200    0    0     1     1   10   10  1  1 98  0  0\n 2  0    700     50     10    100    0    0     1     1   10   10  1  1 98  0  0\n 1  0     12    400     17    240    0    0     1     1   10   10  1  1 98  0  0'
-    (sshv() { printf '%s\n' "$rep"; }; VM_DEST=bot@192.0.2.7; vm_mem_report "$t" "") >"$t/out" 2>&1
-    if grep -q 'memory: total 957 MiB; peak used 797 MiB, peak swap used 700 MiB (3 vmstat samples' "$t/out" && grep -q '^Mem: ' "$t/out"; then
-        echo "ok   memory report: free -m and peak used 797, swap 700"
-    else echo "FAIL memory report"; sed 's/^/     | /' "$t/out"; fails=1; fi
-    rm -rf "$t"
-    return $fails
-}
-# vm_host_self_test : scripts/lib/vm.sh's create, check, commission, onboard,
-# reach and delete, with a stub `vmtool` (at VMTOOL_DIR/vmtool), ssh and a fake
-# clock (no network, no daemon, no VM). Each ssh call is written as its
-# arguments joined by US (0x1f) and ended by RS (0x1e); each vmtool call is its
-# arguments on a line of $d/log.vmtool.
-vm_host_self_test() {
-    local d fails=0 rc n got want pre H mem1=1
-    d=$(mktemp -d)
-    mkdir -p "$d/bin" "$d/vt/.machines/veritech04/tp-x" "$d/out"
-    : >"$d/vt/.machines/veritech04/tp-x/id_ed25519"
-    cat >"$d/bin/ssh" <<'XEOF'
-#!/usr/bin/env bash
-{ printf '%s\x1f' "$@"; printf '\x1e'; } >>"$STUB_LOG"
-case ${!#} in *swapon*) echo '/tp-swap file 4G' ;; esac
-exit 0
-XEOF
-    # the stub vmtool: `list` is vmtool's real format; `cmd` answers like the
-    # guest (uptime, kernel hostname), and the hostname becomes tp-x once the
-    # commission playbook has run; STUB_CMD_FAILS connection failures first
-    cat >"$d/vt/vmtool" <<'XEOF'
-#!/usr/bin/env bash
-echo "$*" >>"$STUB_LOG.vmtool"
-case $1 in
-    list)
-        cat "$STUB_LIST"
-        [[ -e $STUB_LOG.commissioned && -n ${STUB_POST_CLASH:-} ]] && echo "veritech04/vt-r9  running  8  8 GiB  off  192.168.122.50"
-        exit "${STUB_LIST_RC:-0}" ;;
-    delete) [[ ${STUB_DELETE_RC:-0} -ne 0 ]] && exit "$STUB_DELETE_RC"; sed -i "\\|^$2 |d" "$STUB_LIST"; echo "$2" >>"$STUB_LOG.deleted"; exit 0 ;;
-    create) exit "${STUB_CREATE_RC:-0}" ;;
-    playbook) [[ $3 == commission.yml ]] && : >"$STUB_LOG.commissioned"; exit "${STUB_PB_RC:-0}" ;;
-    cmd)
-        n=$(cat "$STUB_LOG.cmdn" 2>/dev/null || echo 0); echo $((n + 1)) >"$STUB_LOG.cmdn"
-        [[ $n -ge ${STUB_CMD_FAILS:-0} ]] || { echo "ssh: connect to host failed" >&2; exit 255; }
-        echo "${STUB_UP:-25.50} 40.20"
-        if [[ -e $STUB_LOG.commissioned ]]; then echo "${STUB_POST_HOST:-tp-x}"; else echo "${STUB_PRE_HOST:-ubuntu}"; fi
-        exit 0 ;;
-esac
-exit 0
-XEOF
-    chmod +x "$d/bin/ssh" "$d/vt/vmtool"
-    local hdr='NAME              STATE    VCPUS  MEMORY  AUTOSTART  IP'
-    local list="$hdr"$'\nveritech04/vt-r1  running  16     12 GiB  off        192.168.122.126\nveritech04/tp-x  running  1  1 GiB  off  192.168.122.50\nveritech04/vt-r4  running  8      8 GiB   off        -'
-    reset() { : >"$d/log"; rm -f "$d/log.vmtool" "$d/log.commissioned" "$d/log.deleted" "$d/log.cmdn" "$d/log.clock"; printf '%s\n' "$list" >"$d/list"; rm -rf "$d/out"; mkdir -p "$d/out"; }
-    decode() { # <log> : one line per ssh call, `RAW <args>`
-        local rec f
-        while IFS= read -r -d $'\x1e' rec; do
-            mapfile -d $'\x1f' -t f < <(printf '%s' "$rec")
-            printf 'RAW %s\n' "${f[*]}"
-        done <"$1"
-    }
-    chk() { # name rc detail...
-        local name=$1 ok=$2; shift 2
-        if [[ $ok -eq 0 ]]; then echo "ok   $name"; else echo "FAIL $name"; printf '     | %s\n' "$@"; fails=1; fi
-    }
-    # run <keep> : record, vm_up, sshv, tunnel, then the cleanup an EXIT trap does in the
-    # real scripts, in a subshell; facts into $d/facts, ending with `exit=<status>` (vm_up's
-    # die exits the subshell, as it exits a script).
-    # The clock: the first vm_epoch is 1000, every later one 1000 + STUB_ELAPSED (default 120).
-    run() {
-        local keep=$1
-        reset
-        : >"$d/facts"
-        (
-            export PATH="$d/bin:$PATH" STUB_LOG=$d/log STUB_LIST=$d/list VMTOOL_DIR=$d/vt VM_RETRY_SLEEP=0 VM_RETRY_SECS=${VM_RETRY_SECS:-2}
-            vm_epoch() { local c; c=$(cat "$d/log.clock" 2>/dev/null || echo 0); echo $((c + 1)) >"$d/log.clock"; echo $((c == 0 ? 1000 : 1000 + ${STUB_ELAPSED:-120})); }
-            vm_record tp-x
-            trap 'echo "exit=$?" >>"$d/facts"; vm_cleanup "$keep" >"$d/cleanup.out" 2>&1 || echo "cleanup-rc=$?" >>"$d/facts"' EXIT
-            vm_up tp-x "$d/out" "" >"$d/up.out" 2>&1
-            { echo "key=$VM_KEY"; echo "dest=$VM_DEST"; echo "ip=$VM_IP"; echo "proxy=$VM_PROXY_COMMAND"; printf 'opts=%s\n' "${VM_SSH_OPTS[*]}"; } >>"$d/facts"
-            sshv 'echo hi' >/dev/null
-            vm_tunnel_argv "$d/s.sock"; echo "tunnel=${VM_TUNNEL_ARGV[*]}" >>"$d/facts"
-        ) 2>"$d/up.err" || true
-        decode "$d/log" >"$d/dec"
-    }
-    vlog() { cat "$d/log.vmtool"; }
 
-    # ---- the happy path: one VM, create, check, commission, check, onboard, delete ----
-    run 0
-    got=$(vlog)
-    want="create veritech04/tp-x ubuntu2404.qcow2 --memory $mem1 --disk-size 14"$'\ncmd veritech04/tp-x cat /proc/uptime /proc/sys/kernel/hostname\nlist veritech04\nplaybook veritech04/tp-x commission.yml\ncmd veritech04/tp-x cat /proc/uptime /proc/sys/kernel/hostname\nlist veritech04\nplaybook veritech04/tp-x setup_bot.yml --extra-var ansible_ssh_extra_args=\'-o ProxyCommand="'"$d/vt/vmtool tunnel veritech04/tp-x"$'"\'\nlist veritech04\ndelete veritech04/tp-x\nlist veritech04'
-    [[ $got == "$want" ]]; chk "vmtool argv in order: create (no --pool, no --playbook), packer check, commission.yml, packer check, setup_bot.yml (ProxyCommand as ssh extra args), delete" $? "$got" "$(head -10 "$d/up.out" "$d/up.err")"
-    ! grep -q -- '--pool\|--playbook' "$d/log.vmtool"; chk "create has neither --pool nor --playbook" $?
-    grep -qxF 'pre-commission check: ok (hostname ubuntu, uptime 25.50s < 120s since create, IP 192.168.122.50 on no other row)' "$d/up.out"
-    chk "step 2 prints its ok line" $? "$(grep -a 'commission check' "$d/up.out")"
-    grep -qxF 'post-commission check: ok (hostname tp-x, IP 192.168.122.50 on no other row)' "$d/up.out"
-    chk "step 4 prints its ok line" $? "$(grep -a 'commission check' "$d/up.out")"
-    grep -qx 'exit=0' "$d/facts" && ! grep -q '^cleanup-rc' "$d/facts"; chk "vm_up and cleanup succeed" $? "$(cat "$d/facts" "$d/cleanup.out")"
-    [[ $(sed -n 's/^key=//p' "$d/facts") == "$d/vt/.machines/veritech04/tp-x/id_ed25519" && $(sed -n 's/^dest=//p' "$d/facts") == bot@tp-x ]]
-    chk "the bot key is used in place by path; destination bot@tp-x" $? "$(cat "$d/facts")"
-    want="sh -c 'cd $d/vt && exec ./vmtool tunnel veritech04/tp-x'"
-    [[ $(sed -n 's/^proxy=//p' "$d/facts") == "$want" ]]; chk "ProxyCommand is vmtool's tunnel form" $? "$(grep '^proxy' "$d/facts")"
-    pre="RAW -T -i $d/vt/.machines/veritech04/tp-x/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$d/out/known_hosts -o ProxyCommand=$want bot@tp-x "
-    got=$(grep -c '^RAW ' "$d/dec")
-    [[ $got -ge 4 && $(grep -cF "$pre" "$d/dec") -eq $got ]]; chk "sshv: -T, the key, IdentitiesOnly, per-run known_hosts, ProxyCommand, bot@tp-x, no ProxyJump ($got calls)" $? "$(cut -c1-300 "$d/dec" | head -3)"
-    want="tunnel=ssh -i $d/vt/.machines/veritech04/tp-x/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$d/out/known_hosts -o ProxyCommand=sh -c 'cd $d/vt && exec ./vmtool tunnel veritech04/tp-x' -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o StreamLocalBindUnlink=yes -N -L $d/s.sock:/var/run/docker.sock bot@tp-x"
-    grep -qxF "$want" "$d/facts"; chk "docker tunnel argv: the same options plus the forward" $? "$(grep '^tunnel' "$d/facts")"
-    ! grep -hE 'PRIVATE KEY|ssh-ed25519|packer/packer|--ssh-pass|sshpass' "$d/dec" "$d/facts" "$d/up.out" "$d/cleanup.out" | grep -q .; chk "no key material and no password in any argv or output" $?
-    grep -qxF "VM tp-x deleted (not in 'vmtool list veritech04')" "$d/cleanup.out"; chk "cleanup deletes and checks the list" $? "$(cat "$d/cleanup.out")"
-    ! grep -q 'labtwo\|ProxyJump' "$d/dec"; chk "no ssh to the VM host, no ProxyJump" $?
-
-    # ---- --keep ----
-    run 1
-    grep -qxF -- "--keep: VM tp-x left running (delete with: cd $d/vt && ./vmtool delete veritech04/tp-x)" "$d/cleanup.out"
-    chk "--keep hint names the exact delete command" $? "$(cat "$d/cleanup.out")"
-    ! grep -q '^delete' "$d/log.vmtool"; chk "--keep: nothing deleted" $?
-
-    # ---- a connection failure is retried; a check failure is final ----
-    STUB_CMD_FAILS=2 run 0
-    [[ $(grep -c '^cmd ' "$d/log.vmtool") -eq 4 ]] && grep -qx 'exit=0' "$d/facts"; chk "step 2: two connection failures are retried, then it passes" $? "$(vlog)"
-    VM_RETRY_SECS=0 STUB_CMD_FAILS=99 run 0
-    grep -q '^exit=2$' "$d/facts" && grep -q 'pre-commission check: FAIL' "$d/up.out" && ! grep -q 'commission.yml' "$d/log.vmtool" && grep -q '^delete veritech04/tp-x' "$d/log.vmtool"
-    chk "step 2: no answer within the deadline: FAIL, no commission, VM deleted" $? "$(cat "$d/up.out"; vlog)"
-
-    # ---- the refusals: each deletes our VM and never runs commission ----
-    STUB_PRE_HOST=vt-r1 run 0
-    grep -q '^exit=2$' "$d/facts" && grep -q 'pre-commission check: FAIL.*hostname vt-r1 is a vt-\* name' "$d/up.out" && ! grep -q 'commission.yml' "$d/log.vmtool" && [[ $(cat "$d/log.deleted") == veritech04/tp-x ]]
-    chk "pre-check: a vt-* hostname -> FAIL, commission never run, our VM deleted" $? "$(cat "$d/up.out"; vlog)"
-    STUB_UP=9999.10 run 0
-    grep -q '^exit=2$' "$d/facts" && grep -q 'pre-commission check: FAIL.*uptime 9999.10s is not less than the 120s' "$d/up.out" && ! grep -q 'commission.yml' "$d/log.vmtool" && [[ $(cat "$d/log.deleted") == veritech04/tp-x ]]
-    chk "pre-check: a stale uptime -> FAIL, commission never run, our VM deleted" $? "$(cat "$d/up.out"; vlog)"
-    local list_keep=$list
-    list=$list$'\nveritech04/vt-r2  running  16  12 GiB  off  192.168.122.50'
-    run 0
-    grep -q '^exit=2$' "$d/facts" && grep -q 'pre-commission check: FAIL.*IP 192.168.122.50 is also listed for: veritech04/vt-r2' "$d/up.out" && ! grep -q 'commission.yml' "$d/log.vmtool" && [[ $(cat "$d/log.deleted") == veritech04/tp-x ]]
-    chk "pre-check: an IP on another row -> FAIL, commission never run, only our VM deleted" $? "$(cat "$d/up.out"; vlog)"
-    list=$hdr$'\nveritech04/tp-x  running  1  1 GiB  off  -'
-    run 0
-    grep -q '^exit=2$' "$d/facts" && grep -q 'pre-commission check: FAIL.*no IP' "$d/up.out" && ! grep -q 'commission.yml' "$d/log.vmtool"
-    chk "pre-check: no IP in the list -> FAIL, commission never run" $? "$(cat "$d/up.out")"
-    list=$list_keep
-    STUB_POST_HOST=ubuntu run 0
-    grep -q '^exit=2$' "$d/facts" && grep -q 'post-commission check: FAIL.*hostname ubuntu, wanted tp-x' "$d/up.out" && grep -q 'commission.yml' "$d/log.vmtool" && ! grep -q 'setup_bot' "$d/log.vmtool" && [[ $(cat "$d/log.deleted") == veritech04/tp-x ]]
-    chk "post-check: wrong hostname -> FAIL, setup_bot never run, our VM deleted" $? "$(cat "$d/up.out"; vlog)"
-    STUB_POST_CLASH=1 run 0
-    grep -q '^exit=2$' "$d/facts" && grep -q 'post-commission check: FAIL.*IP 192.168.122.50 is also listed for: veritech04/vt-r9' "$d/up.out" && ! grep -q 'setup_bot' "$d/log.vmtool" && [[ $(cat "$d/log.deleted") == veritech04/tp-x ]]
-    chk "post-check: a shared IP -> FAIL, setup_bot never run, our VM deleted" $? "$(cat "$d/up.out"; vlog)"
-    STUB_PB_RC=1 run 0
-    grep -q '^exit=2$' "$d/facts" && grep -q '^delete veritech04/tp-x' "$d/log.vmtool" && ! grep -q 'setup_bot' "$d/log.vmtool"
-    chk "a failing playbook stops the run and the VM is deleted" $? "$(cat "$d/up.out"; vlog)"
-    # no vt-* VM is ever named in a vmtool command
-    ! grep -hE '^(create|cmd|playbook|delete) veritech04/vt-' "$d/log.vmtool" | grep -q .; chk "no command names a vt-* VM" $?
-
-    # ---- delete: list failure, a failing delete ----
-    reset
-    rc=0; got=$( (export PATH="$d/bin:$PATH" STUB_LOG=$d/log STUB_LIST=$d/list STUB_LIST_RC=1 VMTOOL_DIR=$d/vt; vm_delete tp-x) 2>&1 ) || rc=$?
-    [[ $rc -eq 1 && $got == *"delete tp-x by hand: cd $d/vt && ./vmtool delete veritech04/tp-x"* ]] && ! grep -q '^delete' "$d/log.vmtool"
-    chk "vm_delete: 'vmtool list' fails -> exit 1 and the exact command to run by hand" $? "rc=$rc $got"
-    reset
-    rc=0; got=$( (export PATH="$d/bin:$PATH" STUB_LOG=$d/log STUB_LIST=$d/list STUB_DELETE_RC=1 VMTOOL_DIR=$d/vt; vm_delete tp-x) 2>&1 ) || rc=$?
-    [[ $rc -eq 1 && $got == *"vmtool delete veritech04/tp-x failed"* ]]; chk "vm_delete: a failing delete -> exit 1 with a warning" $? "rc=$rc $got"
-
-    # ---- names: vm_record and vm_delete refuse before any vmtool call ----
-    for n in vt-r1 default 'tp-x;rm' tp- TP-x 'tp-x y' ''; do
-        reset
-        rc=0; (export PATH="$d/bin:$PATH" STUB_LOG=$d/log STUB_LIST=$d/list VMTOOL_DIR=$d/vt; vm_record "$n") >/dev/null 2>&1 || rc=$?
-        [[ $rc -eq 2 && ! -s $d/log && ! -e $d/log.vmtool ]]; chk "vm_record '$n': exit 2, no call" $? "rc=$rc"
-        rc=0; (export PATH="$d/bin:$PATH" STUB_LOG=$d/log STUB_LIST=$d/list VMTOOL_DIR=$d/vt; vm_delete "$n") >/dev/null 2>&1 || rc=$?
-        [[ $rc -eq 2 && ! -s $d/log && ! -e $d/log.vmtool ]]; chk "vm_delete '$n': exit 2, no call" $? "rc=$rc"
-    done
-    rc=0; (VM_RECORDED=(); vm_record tp-ok-1; [[ ${VM_RECORDED[*]} == tp-ok-1 ]]) || rc=$?
-    chk "vm_record tp-ok-1 is recorded" $rc
-    # a VMTOOL_DIR the ProxyCommand text could not carry is refused
-    rc=0; (VMTOOL_DIR="/x y/vt"; vm_proxy_command tp-x) >/dev/null 2>&1 || rc=$?
-    [[ $rc -eq 2 ]]; chk "a VMTOOL_DIR with a space is refused (it would break the ProxyCommand quoting)" $? "rc=$rc"
-
-    # ---- the 1 GiB refusal stays: before any call ----
-    reset
-    rc=0; (export PATH="$d/bin:$PATH" STUB_LOG=$d/log STUB_LIST=$d/list VMTOOL_DIR=$d/vt; vm_up tp-x "$d/out" "" 4) >"$d/o" 2>&1 || rc=$?
-    [[ $rc -eq 2 && ! -s $d/log && ! -e $d/log.vmtool ]] && grep -q 'every tp-\* VM gets 1 GiB' "$d/o"; chk "vm_up 4 GiB refused before any vmtool or ssh call" $? "rc=$rc"
-
-    # ---- test-vm.sh and test-vm-oracle.sh: bad args reach their own check, no call ----
-    local s
-    for s in test-vm test-vm-oracle; do
-        reset
-        rc=0
-        PATH="$d/bin:$PATH" STUB_LOG="$d/log" STUB_LIST="$d/list" VMTOOL_DIR="$d/vt" bash "$ROOT/scripts/$s.sh" nosuchdistro x >"$d/o" 2>&1 || rc=$?
-        [[ $rc -eq 2 && ! -s $d/log && ! -e $d/log.vmtool ]] && grep -q 'only the ubuntu2404 image' "$d/o"
-        chk "$s.sh reaches its own argument check with no ssh or vmtool call" $? "rc=$rc $(cat "$d/o")"
-    done
-
-    # ---- the tp-basic ssh argv: the key, accept-new, the known_hosts, the ProxyCommand ----
-    local -a want_a=(--ssh-key /k/id --ssh-option StrictHostKeyChecking=accept-new --ssh-option UserKnownHostsFile=/o/known_hosts
-        --ssh-option "ProxyCommand=sh -c 'cd /v && exec ./vmtool tunnel veritech04/tp-x'")
-    if (VMTOOL_DIR=/v; VM_PROXY_COMMAND=$(vm_proxy_command tp-x); tpb_ssh_args /k/id /o/known_hosts; [[ $(printf '%s\x1f' "${TPB_SSH_ARGS[@]}") == "$(printf '%s\x1f' "${want_a[@]}")" ]])
-    then chk "tp-basic ssh argv: --ssh-key, accept-new, known_hosts, --ssh-option ProxyCommand=<vmtool tunnel>, no ProxyJump" 0
-    else chk "tp-basic ssh argv" 1; fi
-    rm -rf "$d"
-    return $fails
-}
-# services_vm_self_test : the log readers of the services_vm checks, on
-# synthetic run output (the wording is telepatch's executor: a header
-# `== <host> [<roles>] #<id> <desc> ==`, then the op's result line).
 services_vm_self_test() {
     local t fails=0 got hdr='HOST                 STATUS    OK CHANGED FAILED NOT RUN  DETAIL'
     t=$(mktemp -d)
@@ -772,23 +377,6 @@ services_vm_self_test() {
 # (one per reboot the executor did, telepatch's reboot.rs).
 reboot_events() { grep -c '"ev":"reboot"' "$1" || true; }
 
-# table_row <run.out> <status|changed> : the STATUS or CHANGED cell of the
-# host row under the `HOST STATUS OK CHANGED ..` header. STATUS can be two
-# words (`reboot pending`), so the row is read from the right of the status:
-# the first field from the third on that starts four numbers (OK CHANGED
-# FAILED NOT RUN) ends it.
-table_row() {
-    awk -v want="$2" '/^HOST  *STATUS/ {
-        getline
-        for (i = 3; i + 3 <= NF; i++)
-            if ($i ~ /^[0-9]+$/ && $(i+1) ~ /^[0-9]+$/ && $(i+2) ~ /^[0-9]+$/ && $(i+3) ~ /^[0-9]+$/) break
-        if (want == "changed") { print $(i+1); exit }
-        s = $2; for (k = 3; k < i; k++) s = s " " $k
-        print s; exit
-    }' "$1"
-}
-
-# undo_fs_mid_run <listing> : the run id the playbook's last op printed
 # (`run <id>`), empty when there is none.
 undo_fs_mid_run() { sed -n 's/^run //p' "$1" | head -1; }
 
@@ -1479,263 +1067,23 @@ reboot_vm_self_test() {
     return $fails
 }
 
-self_test() {
-    local t fails=0
-    t=$(mktemp -d)
-    mkdir "$t/o" "$t/v" "$t/none"
-    local base=$'== packages ==\nbash amd64\n== pip ==\n== apt sources ==\n-- /etc/apt/sources.list\ndeb a\n== /usr/local/bin ==\n'
-    local tp=$'== packages ==\nbash amd64\ncurl amd64\n== pip ==\n== apt sources ==\n-- /etc/apt/sources.list\ndeb a\n== /usr/local/bin ==\nuv\n'
-    local pre=$'== packages ==\nbash amd64\nsnapd amd64\n== pip ==\n== apt sources ==\n-- /etc/apt/sources.list\ndeb a\n== /usr/local/bin ==\n'
-    local post=$'== packages ==\nbash amd64\ncurl amd64\nsnapd amd64\n== pip ==\n== apt sources ==\n-- /etc/apt/sources.list\ndeb a\n== /usr/local/bin ==\nuv\n'
-    printf '%s' "$base" >"$t/o/base.state"
-    printf '%s' "$tp" >"$t/o/telepatch.state"
-    printf '%s' "$pre" >"$t/v/vm-pre.state"
-    # expect <name> <oracle dir> <text that must be in the output>: the report
-    # returns 0, prints the text, and prints no line that says GATING (other
-    # than NON-GATING) or FAIL.
-    expect() {
-        local name=$1 odir=$2 rc=0 ok=1
-        oracle_report "$odir" "$t/v" >"$t/out" 2>&1 || rc=$?
-        if [[ $rc -ne 0 ]]; then echo "FAIL $name: returned $rc, wanted 0"; ok=0; fi
-        if ! grep -qF -- "$3" "$t/out"; then echo "FAIL $name: output lacks '$3'"; ok=0; fi
-        if grep -E '(^|[^-])GATING|FAIL' "$t/out" >/dev/null; then echo "FAIL $name: output has a GATING or FAIL line"; ok=0; fi
-        if [[ $ok -eq 1 ]]; then echo "ok   $name (returned $rc)"; else fails=1; fi
-        sed 's/^/     | /' "$t/out"
-    }
-    # equal: the VM got what the oracle added (it also had snapd before)
-    printf '%s' "$post" >"$t/v/vm-post.state"
-    expect "equal" "$t/o" "NON-GATING: comparison with the docker oracle's record"
-    # a package the oracle added is missing on the VM: reported, still 0
-    printf '%s' "$post" | grep -v '^curl' >"$t/v/vm-post.state"
-    expect "missing package" "$t/o" "- packages|curl amd64"
-    # the run added a package the oracle lacks: reported, still 0
-    printf '%s' "${post/snapd amd64/snapd amd64$'\n'zsh amd64}" >"$t/v/vm-post.state"
-    expect "extra package" "$t/o" "+ packages|zsh amd64"
-    # only apt sources differ: reported, still 0
-    printf '%s' "${post/deb a/deb b}" >"$t/v/vm-post.state"
-    expect "sources only" "$t/o" "apt sources differ"
-    # no oracle record: the skip line is printed, still 0
-    printf '%s' "$post" >"$t/v/vm-post.state"
-    expect "no oracle record" "$t/none" "NON-GATING: no oracle record (the production acceptance runner was retired)"
-    rm -f "$t"/o/* "$t"/v/* "$t/out"
-    rmdir "$t/o" "$t/v" "$t/none" "$t"
 
-    # the playbook allowlist: what each accepted playbook runs with
-    local got
-    got=$(playbook_config dev_base && echo "$PB_NAME|$PB_VARS|$PB_ORACLE|$PB_MEMORY|$PB_DISK")
-    if [[ $got == "container/dev_base|vars/container.toml|0|1|" ]]; then echo "ok   playbook dev_base -> $got"
-    else echo "FAIL playbook dev_base -> '$got'"; fails=1; fi
-    got=$(playbook_config dev_desktop && echo "$PB_NAME|$PB_VARS|$PB_ORACLE|$PB_MEMORY|$PB_DISK")
-    if [[ $got == "dev_desktop|vars/desktop.toml|0|1|30" ]]; then echo "ok   playbook dev_desktop -> $got"
-    else echo "FAIL playbook dev_desktop -> '$got'"; fails=1; fi
-    if (playbook_config rust_build) >/dev/null 2>&1; then echo "FAIL playbook rust_build accepted"; fails=1
-    else echo "ok   playbook rust_build refused"; fi
-    got=$(playbook_config services_vm && echo "$PB_NAME|$PB_VARS|$PB_ORACLE|$PB_MEMORY|$PB_DISK")
-    if [[ $got == "services_vm|vars/services_vm.toml|0|1|" ]]; then echo "ok   playbook services_vm -> $got"
-    else echo "FAIL playbook services_vm -> '$got'"; fails=1; fi
-    services_vm_self_test || fails=1
-    got=$(playbook_config reboot_vm && echo "$PB_NAME|$PB_VARS|$PB_ORACLE|$PB_MEMORY|$PB_DISK")
-    if [[ $got == "reboot_vm|vars/reboot_vm.toml|0|1|" ]]; then echo "ok   playbook reboot_vm -> $got"
-    else echo "FAIL playbook reboot_vm -> '$got'"; fails=1; fi
-    reboot_vm_self_test || fails=1
-    got=$(playbook_config undo_fs && echo "$PB_NAME|$PB_VARS|$PB_ORACLE|$PB_MEMORY|$PB_DISK")
-    if [[ $got == "undo_fs|vars/undo_fs.toml|0|1|" ]]; then echo "ok   playbook undo_fs -> $got"
-    else echo "FAIL playbook undo_fs -> '$got'"; fails=1; fi
-    undo_fs_self_test || fails=1
-    check_proof_self_test || fails=1
-    got=$(playbook_config local_user && echo "$PB_NAME|$PB_VARS|$PB_ORACLE|$PB_MEMORY|$PB_DISK")
-    if [[ $got == "local_user|vars/local_user.toml|0|1|" ]]; then echo "ok   playbook local_user -> $got"
-    else echo "FAIL playbook local_user -> '$got'"; fails=1; fi
-    local_user_self_test || fails=1
-    got=$(playbook_config labtwo && echo "$PB_NAME|$PB_VARS|$PB_ORACLE|$PB_MEMORY|$PB_DISK")
-    if [[ $got == "labtwo|vars/labtwo_vm.toml|0|1|40" ]]; then echo "ok   playbook labtwo -> $got"
-    else echo "FAIL playbook labtwo -> '$got'"; fails=1; fi
-    labtwo_self_test || fails=1
-    got=$(playbook_config labtwo_gpu && echo "$PB_NAME|$PB_VARS|$PB_ORACLE|$PB_MEMORY|$PB_DISK")
-    if [[ $got == "labtwo|vars/labtwo_gpu_vm.toml|0|1|40" ]]; then echo "ok   playbook labtwo_gpu -> $got"
-    else echo "FAIL playbook labtwo_gpu -> '$got'"; fails=1; fi
-    labtwo_gpu_self_test || fails=1
-    # every accepted playbook gives a VM name vm.sh's guard accepts (`_` is not in tp-[a-z0-9-]+)
-    local pbn
-    for pbn in dev_base dev_desktop services_vm reboot_vm undo_fs local_user labtwo labtwo_gpu; do
-        got=$(vm_name_for "$pbn" 20261112t000000z)
-        if vm_name_ok "$got"; then echo "ok   vm name for $pbn -> $got"
-        else echo "FAIL vm name for $pbn -> '$got' is refused by vm_name_ok"; fails=1; fi
-    done
-    vm_lib_self_test || fails=1
-    vm_host_self_test || fails=1
-
-    # a working check as each user: bot directly, any other through sudo -iu
-    got=$(as_user_cmd bot 'go version')
-    if [[ $got == "bash -lc 'go version'" ]]; then echo "ok   as_user_cmd bot -> $got"
-    else echo "FAIL as_user_cmd bot -> '$got'"; fails=1; fi
-    got=$(as_user_cmd tpdev 'id -nG')
-    if [[ $got == "sudo -n -iu tpdev bash -lc 'id -nG'" ]]; then echo "ok   as_user_cmd tpdev -> $got"
-    else echo "FAIL as_user_cmd tpdev -> '$got'"; fails=1; fi
-
-    # the groups check reads `id -nG` output
-    if groups_have "bot adm sudo docker libvirt" sudo docker libvirt; then echo "ok   groups_have all present"
-    else echo "FAIL groups_have all present"; fails=1; fi
-    if groups_have "tpdev sudo docker" sudo docker libvirt; then echo "FAIL groups_have missing libvirt passed"; fails=1
-    else echo "ok   groups_have missing libvirt fails"; fi
-
-    # the second pass: CHANGED 0, or only golang's op changed because Go released
-    t=$(mktemp -d)
-    local hdr='HOST                 STATUS    OK CHANGED FAILED NOT RUN  DETAIL'
-    printf '%s\n' "$hdr" 'bot@192.0.2.7  ok         9       0      0       0' >"$t/r0"
-    printf '%s\n' '== bot@192.0.2.7 [golang] #30 pkg[script] update go ==' '-> changed' \
-        "$hdr" 'bot@192.0.2.7  changed    8       1      0       0' >"$t/rgo"
-    printf '%s\n' '== bot@192.0.2.7 [docker] #12 sh systemctl enable ==' '-> changed' \
-        '== bot@192.0.2.7 [golang] #30 pkg[script] update go ==' '-> changed' \
-        "$hdr" 'bot@192.0.2.7  changed    7       2      0       0' >"$t/rboth"
-    sp() { # name file go1 go2 want
-        local g; g=$(second_pass "$2" "$3" "$4")
-        if [[ $g == "$5" ]]; then echo "ok   second_pass $1 -> $g"; else echo "FAIL second_pass $1 -> '$g', wanted $5"; fails=1; fi
-    }
-    sp "changed 0" "$t/r0" "go1.25.3" "go1.25.3" ok
-    sp "go released between passes" "$t/rgo" "go1.25.3" "go1.25.4" go-release
-    sp "golang changed, no release" "$t/rgo" "go1.25.3" "go1.25.3" fail
-    sp "another role changed" "$t/rboth" "go1.25.3" "go1.25.4" fail
-    # the svc pass after `disable --now docker`: one changed op, the svc op
-    printf '%s\n' '== bot@192.0.2.7 [docker] #4 svc docker ==' '-> changed' \
-        "$hdr" 'bot@192.0.2.7  changed    8       1      0       0' >"$t/rsvc"
-    printf '%s\n' '== bot@192.0.2.7 [docker] #4 svc docker ==' '-> changed' \
-        '== bot@192.0.2.7 [golang] #30 pkg[script] update go ==' '-> changed' \
-        "$hdr" 'bot@192.0.2.7  changed    7       2      0       0' >"$t/rsvc2"
-    printf '%s\n' '== bot@192.0.2.7 [docker] #12 sh systemctl enable ==' '-> changed' \
-        "$hdr" 'bot@192.0.2.7  changed    8       1      0       0' >"$t/rsh"
-    osc() { # name file want(0|1)
-        local g=0; one_svc_change "$2" docker || g=1
-        if [[ $g -eq $3 ]]; then echo "ok   one_svc_change $1 -> $g"; else echo "FAIL one_svc_change $1 -> $g, wanted $3"; fails=1; fi
-    }
-    osc "svc op only" "$t/rsvc" 0
-    osc "svc and golang" "$t/rsvc2" 1
-    osc "another op" "$t/rsh" 1
-    osc "changed 0" "$t/r0" 1
-    rm -f "$t"/r*; rmdir "$t"
-
-    # the dev_desktop vars copy names an env var and does not contain the value
-    t=$(mktemp -d)
-    TP_TEST_PW=sentinel-pw TP_TEST_PW_HASH=sentinel-hash desktop_secret_vars "$t/desk.toml"
-    if grep -q '{ env = "TP_TEST_PW_HASH" }' "$t/desk.toml" \
-        && ! grep -q -F 'sentinel-hash' "$t/desk.toml" \
-        && ! grep -q -F 'sentinel-pw' "$t/desk.toml"; then
-        echo "ok   desktop_secret_vars writes an env reference and not the value"
-    else
-        echo "FAIL desktop_secret_vars"
-        fails=1
+# site_prepare : dev_desktop's throwaway hash is an env reference. It is never
+# written into the vars file and never printed.
+site_prepare() {
+    SU_FAIL=0
+    if [[ $container == dev_desktop ]]; then
+        TP_TEST_PW=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        TP_TEST_PW_HASH=$(printf '%s' "$TP_TEST_PW" | openssl passwd -6 -stdin) || die "openssl passwd -6 failed"
+        export TP_TEST_PW TP_TEST_PW_HASH
+        RUN_VARS=$out/desktop-secret.toml
+        desktop_secret_vars "$RUN_VARS"
     fi
-    unset TP_TEST_PW TP_TEST_PW_HASH
-    rm -rf "$t"
-
-    # su_tpdev: a fake su that accepts the password and exits 0. The pty
-    # closes as su exits, which used to be reported as failure before the
-    # child was reaped. The sentinel is not printed.
-    t=$(mktemp -d)
-    cat >"$t/su" << 'EOF'
-#!/usr/bin/env python3
-import os, sys
-os.write(1, b"Password: ")
-pw = b""
-while True:
-    c = os.read(0, 1)
-    if not c or c == b"\n":
-        break
-    pw += c
-if pw == os.environ["EXPECT_PW"].encode():
-    os.write(1, b"tp-su-ok")
-    sys.exit(0)
-sys.exit(1)
-EOF
-    chmod +x "$t/su"
-    local rc=0
-    (
-        sshv() { bash -c "$1"; }
-        export TP_TEST_PW=sentinel-pw EXPECT_PW=sentinel-pw PATH="$t:$PATH"
-        su_tpdev
-    ) >/dev/null || rc=$?
-    if [[ $rc -eq 0 ]]; then echo "ok   su_tpdev accepts the password when su exits 0"
-    else echo "FAIL su_tpdev returned $rc"; fails=1; fi
-    rm -rf "$t"
-    return $fails
 }
 
-if [[ ${1:-} == --self-test ]]; then self_test; exit $?; fi
-
-# ---- arguments --------------------------------------------------------------
-keep=0
-if [[ ${1:-} == --keep ]]; then keep=1; shift; fi
-distro=${1:-}; container=${2:-}
-[[ -n $distro && -n $container ]] || die "usage: test-vm.sh [--keep] <distro> <playbook> | --self-test"
-[[ $distro == ubuntu2404 ]] || die "only the ubuntu2404 image is supported, not '$distro'"
-playbook_config "$container" || die "playbook '$container' is not one of: dev_base, dev_desktop, services_vm, reboot_vm, undo_fs, local_user, labtwo, labtwo_gpu"
-
-# ---- preflight --------------------------------------------------------------
-[[ -x $ROOT/build/tp-basic ]] || die "build/tp-basic not found: run 'just musl' first"
-[[ -f $ROOT/$PB_VARS ]] || die "$PB_VARS not found"
-[[ -x $VMTOOL_DIR/vmtool ]] || die "$VMTOOL_DIR/vmtool not found"
-
-name=$(vm_name_for "$container" "$(date -u +%Y%m%dt%H%M%Sz)")
-vm_listed "$name" && die "a VM named $name already exists; not touching it"
-
-out=$ROOT/build/test-vm/$container-$distro
-mkdir -p "$out"
-rm -f "$out"/*
-
-# dev_desktop: the throwaway hash is an env reference. It is never written
-# into the vars file and never printed.
-SU_FAIL=0
-if [[ $container == dev_desktop ]]; then
-    TP_TEST_PW=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-    TP_TEST_PW_HASH=$(printf '%s' "$TP_TEST_PW" | openssl passwd -6 -stdin) || die "openssl passwd -6 failed"
-    export TP_TEST_PW TP_TEST_PW_HASH
-    RUN_VARS=$out/desktop-secret.toml
-    desktop_secret_vars "$RUN_VARS"
-fi
-
-# the memory report always; on a failure the OOM check (exit 3 when the
-# kernel killed for memory: the gate stops, the memory is not raised)
-cleanup() {
-    local rc=$?
-    vm_end "$out" "" "$rc" || rc=$?
-    vm_cleanup "$keep" || exit 1
-    exit $rc
-}
-trap cleanup EXIT
-
-# ---- create, onboard bot, wait, apt-get update (scripts/lib/vm.sh) -------------
-vm_record "$name"
-vm_up "$name" "$out" "" "$PB_MEMORY" "$PB_DISK"
-key=$VM_KEY dest=$VM_DEST
-
-# ---- state before -------------------------------------------------------------
-vm_state "$ROOT/scripts/image-state.sh" >"$out/vm-pre.state"
-echo "captured $out/vm-pre.state ($(wc -l <"$out/vm-pre.state") lines)"
-
-# ---- the two runs -------------------------------------------------------------
-changed_of() { table_row "$1" changed; }
-status_of() { table_row "$1" status; }
-
-# extra tp-basic arguments for run(), empty unless a playbook's checks set
-# them (reboot_vm's run 3: --reboot never)
-RUN_EXTRA=()
-# the target of run(): the VM by --host, or (labtwo) an inventory naming it
-RUN_TARGET=(--host "$dest")
-
-run() { # n
-    echo "=== run $1: tp-basic run $PB_NAME ${RUN_TARGET[*]} --vars ${RUN_VARS:+(changed copy) }$PB_VARS ${RUN_EXTRA[*]} ==="
-    VM_STEP="run $1: tp-basic run $PB_NAME --host $dest"
-    local rc=0 t0=$SECONDS
-    tpb_ssh_args "$key" "$out/known_hosts"
-    "$ROOT/build/tp-basic" run "$PB_NAME" "${RUN_TARGET[@]}" "${TPB_SSH_ARGS[@]}" \
-        --vars "${RUN_VARS:-$ROOT/$PB_VARS}" --log "$out/run$1.jsonl" "${RUN_EXTRA[@]}" \
-        >"$out/run$1.out" 2>&1 || rc=$?
-    sed -n '/^HOST  *STATUS/,$p' "$out/run$1.out"
-    echo "run $1 took $((SECONDS - t0))s"
-    return $rc
-}
-
-# the installed Go, for second_pass (empty when the playbook has no golang)
+# site_run_cases : the cases' flows; the harness has made the VM, captured
+# the pre-state and defined run(), changed_of() and status_of().
+site_run_cases() {
 go_now() { sshv '[ -x /usr/local/go/bin/go ] && /usr/local/go/bin/go version || true' 2>/dev/null | awk '{print $3}'; }
 
 # reboot_vm: the boot id before anything runs, to tell a reboot from none
@@ -1803,7 +1151,7 @@ id tpnologin >/dev/null 2>&1 || useradd -m -s /usr/sbin/nologin tpnologin
 echo "local_user setup: $(getent passwd tpuser tpnologin | cut -d: -f1,6,7 | tr '\n' ' ')"
 SETUP
     then echo "FAIL: the local_user setup failed"; exit 1; fi
-    if ! sshv "sudo -n tee $TPB >/dev/null && sudo -n chmod 755 $TPB" <"$ROOT/build/tp-basic"; then
+    if ! sshv "sudo -n tee $TPB >/dev/null && sudo -n chmod 755 $TPB" <"$SITE_BIN"; then
         echo "FAIL: copying build/tp-basic into the VM failed"; exit 1
     fi
     echo "tp-basic in the VM: $(sshv "$TPB list | head -1" 2>&1 || true)"
@@ -1893,8 +1241,8 @@ if [[ $container == labtwo ]]; then
 
     echo "=== labtwo --check before run 1 ==="
     crc=0
-    tpb_ssh_args "$key" "$out/known_hosts"
-    "$ROOT/build/tp-basic" run "$PB_NAME" "${RUN_TARGET[@]}" "${TPB_SSH_ARGS[@]}" --vars "$ROOT/$PB_VARS" \
+    site_ssh_args "$key" "$out/known_hosts"
+    "$SITE_BIN" run "$PB_NAME" "${RUN_TARGET[@]}" "${SITE_SSH_ARGS[@]}" --vars "$ROOT/$PB_VARS" \
         --log "$out/check1.jsonl" --check >"$out/check1.out" 2>&1 || crc=$?
     grep -E "^== .* \[prepare\] .*: will" "$out/check1.out" | sed 's/^/     | /' || true
     if [[ $crc -eq 2 ]]; then ok "--check exited 2 (changes pending)"; else bad "--check exited $crc, wanted 2 (log: $out/check1.out)"; fi
@@ -2368,8 +1716,8 @@ if [[ $container == undo_fs ]]; then
     echo "=== undo_fs: tp-basic cache usage / purge --host $dest ==="
     cache_cmd() { # <name> <tp-basic cache args>: output in $out/<name>.out, the exit code returned
         local name=$1 rc=0; shift
-        tpb_ssh_args "$key" "$out/known_hosts"
-        "$ROOT/build/tp-basic" cache "$@" --host "$dest" "${TPB_SSH_ARGS[@]}" >"$out/$name.out" 2>&1 || rc=$?
+        site_ssh_args "$key" "$out/known_hosts"
+        "$SITE_BIN" cache "$@" --host "$dest" "${SITE_SSH_ARGS[@]}" >"$out/$name.out" 2>&1 || rc=$?
         echo "tp-basic cache $* --host $dest (exit $rc):"; sed 's/^/     | /' "$out/$name.out"
         return $rc
     }
@@ -2579,8 +1927,8 @@ if [[ $container == dev_desktop ]]; then
     command -v jq >/dev/null || bad "jq is needed on this machine to read run 3's JSONL for the coverage proof"
     check_run() { # <name> [extra args]: tp-basic run --check with run 3's vars; output $out/<name>.out, exit code returned
         local name=$1 rc=0; shift
-        tpb_ssh_args "$key" "$out/known_hosts"
-        "$ROOT/build/tp-basic" run "$PB_NAME" --host "$dest" "${TPB_SSH_ARGS[@]}" \
+        site_ssh_args "$key" "$out/known_hosts"
+        "$SITE_BIN" run "$PB_NAME" --host "$dest" "${SITE_SSH_ARGS[@]}" \
             --vars "${RUN_VARS:-$ROOT/$PB_VARS}" --log "$out/$name.jsonl" --check "$@" >"$out/$name.out" 2>&1 || rc=$?
         return $rc
     }
@@ -2624,21 +1972,10 @@ if [[ $container == dev_desktop ]]; then
     if [[ $wrc -ne 0 ]]; then echo "FAIL: a --check or cleanup check failed"; exit 1; fi
     echo "cleanup and --check checks: all passed"
 fi
+}
 
-# ---- state after -----------------------------------------------------------------
-# The capture does not decide the exit code. PB_ORACLE stays 0: the production
-# acceptance runner was retired, and this script does not read a container record.
-crc=0
-{ vm_state "$ROOT/scripts/image-state.sh" >"$out/vm-post.state" \
-    && vm_state "$ROOT/scripts/image-state.sh" --versions >"$out/vm-post.versions"; } || crc=$?
-if [[ $crc -ne 0 ]]; then
-    echo "test-vm: WARNING: the post capture exited $crc" >&2
-else
-    echo "captured $out/vm-post.state ($(wc -l <"$out/vm-post.state") lines)"
-    if [[ $PB_ORACLE -eq 1 ]]; then
-        echo "test-vm: WARNING: PB_ORACLE is set, but this script does not read a container record" >&2
-    fi
-fi
+# site_finish : after the post-state capture.
+site_finish() {
 if [[ $container == dev_desktop ]]; then
     if logs_have_secret "$out"/run*.out "$out"/run*.jsonl "$out"/check*.out "$out"/check*.jsonl "$out"/desktop-secret.toml; then
         echo "FAIL: a run log contains the throwaway password or its hash"
@@ -2649,5 +1986,135 @@ if [[ $container == dev_desktop ]]; then
         exit 1
     fi
 fi
-echo "PASS: $PB_NAME on a $distro VM over SSH (run 1 ok; run $last $verdict)"
-exit 0
+}
+
+site_self_test() {
+    local t fails=0 got
+    # the playbook allowlist: what each accepted playbook runs with
+    got=$(playbook_config dev_base && echo "$PB_NAME|$PB_VARS|$PB_MEMORY|$PB_DISK")
+    if [[ $got == "container/dev_base|vars/container.toml|1|" ]]; then echo "ok   playbook dev_base -> $got"
+    else echo "FAIL playbook dev_base -> '$got'"; fails=1; fi
+    got=$(playbook_config dev_desktop && echo "$PB_NAME|$PB_VARS|$PB_MEMORY|$PB_DISK")
+    if [[ $got == "dev_desktop|vars/desktop.toml|1|30" ]]; then echo "ok   playbook dev_desktop -> $got"
+    else echo "FAIL playbook dev_desktop -> '$got'"; fails=1; fi
+    if (playbook_config rust_build) >/dev/null 2>&1; then echo "FAIL playbook rust_build accepted"; fails=1
+    else echo "ok   playbook rust_build refused"; fi
+    got=$(playbook_config services_vm && echo "$PB_NAME|$PB_VARS|$PB_MEMORY|$PB_DISK")
+    if [[ $got == "services_vm|vars/services_vm.toml|1|" ]]; then echo "ok   playbook services_vm -> $got"
+    else echo "FAIL playbook services_vm -> '$got'"; fails=1; fi
+    services_vm_self_test || fails=1
+    got=$(playbook_config reboot_vm && echo "$PB_NAME|$PB_VARS|$PB_MEMORY|$PB_DISK")
+    if [[ $got == "reboot_vm|vars/reboot_vm.toml|1|" ]]; then echo "ok   playbook reboot_vm -> $got"
+    else echo "FAIL playbook reboot_vm -> '$got'"; fails=1; fi
+    reboot_vm_self_test || fails=1
+    got=$(playbook_config undo_fs && echo "$PB_NAME|$PB_VARS|$PB_MEMORY|$PB_DISK")
+    if [[ $got == "undo_fs|vars/undo_fs.toml|1|" ]]; then echo "ok   playbook undo_fs -> $got"
+    else echo "FAIL playbook undo_fs -> '$got'"; fails=1; fi
+    undo_fs_self_test || fails=1
+    check_proof_self_test || fails=1
+    got=$(playbook_config local_user && echo "$PB_NAME|$PB_VARS|$PB_MEMORY|$PB_DISK")
+    if [[ $got == "local_user|vars/local_user.toml|1|" ]]; then echo "ok   playbook local_user -> $got"
+    else echo "FAIL playbook local_user -> '$got'"; fails=1; fi
+    local_user_self_test || fails=1
+    got=$(playbook_config labtwo && echo "$PB_NAME|$PB_VARS|$PB_MEMORY|$PB_DISK")
+    if [[ $got == "labtwo|vars/labtwo_vm.toml|1|40" ]]; then echo "ok   playbook labtwo -> $got"
+    else echo "FAIL playbook labtwo -> '$got'"; fails=1; fi
+    labtwo_self_test || fails=1
+    got=$(playbook_config labtwo_gpu && echo "$PB_NAME|$PB_VARS|$PB_MEMORY|$PB_DISK")
+    if [[ $got == "labtwo|vars/labtwo_gpu_vm.toml|1|40" ]]; then echo "ok   playbook labtwo_gpu -> $got"
+    else echo "FAIL playbook labtwo_gpu -> '$got'"; fails=1; fi
+    labtwo_gpu_self_test || fails=1
+    # a working check as each user: bot directly, any other through sudo -iu
+    got=$(as_user_cmd bot 'go version')
+    if [[ $got == "bash -lc 'go version'" ]]; then echo "ok   as_user_cmd bot -> $got"
+    else echo "FAIL as_user_cmd bot -> '$got'"; fails=1; fi
+    got=$(as_user_cmd tpdev 'id -nG')
+    if [[ $got == "sudo -n -iu tpdev bash -lc 'id -nG'" ]]; then echo "ok   as_user_cmd tpdev -> $got"
+    else echo "FAIL as_user_cmd tpdev -> '$got'"; fails=1; fi
+
+    # the groups check reads `id -nG` output
+    if groups_have "bot adm sudo docker libvirt" sudo docker libvirt; then echo "ok   groups_have all present"
+    else echo "FAIL groups_have all present"; fails=1; fi
+    if groups_have "tpdev sudo docker" sudo docker libvirt; then echo "FAIL groups_have missing libvirt passed"; fails=1
+    else echo "ok   groups_have missing libvirt fails"; fi
+
+    # the second pass: CHANGED 0, or only golang's op changed because Go released
+    t=$(mktemp -d)
+    local hdr='HOST                 STATUS    OK CHANGED FAILED NOT RUN  DETAIL'
+    printf '%s\n' "$hdr" 'bot@192.0.2.7  ok         9       0      0       0' >"$t/r0"
+    printf '%s\n' '== bot@192.0.2.7 [golang] #30 pkg[script] update go ==' '-> changed' \
+        "$hdr" 'bot@192.0.2.7  changed    8       1      0       0' >"$t/rgo"
+    printf '%s\n' '== bot@192.0.2.7 [docker] #12 sh systemctl enable ==' '-> changed' \
+        '== bot@192.0.2.7 [golang] #30 pkg[script] update go ==' '-> changed' \
+        "$hdr" 'bot@192.0.2.7  changed    7       2      0       0' >"$t/rboth"
+    sp() { # name file go1 go2 want
+        local g; g=$(second_pass "$2" "$3" "$4")
+        if [[ $g == "$5" ]]; then echo "ok   second_pass $1 -> $g"; else echo "FAIL second_pass $1 -> '$g', wanted $5"; fails=1; fi
+    }
+    sp "changed 0" "$t/r0" "go1.25.3" "go1.25.3" ok
+    sp "go released between passes" "$t/rgo" "go1.25.3" "go1.25.4" go-release
+    sp "golang changed, no release" "$t/rgo" "go1.25.3" "go1.25.3" fail
+    sp "another role changed" "$t/rboth" "go1.25.3" "go1.25.4" fail
+    # the svc pass after `disable --now docker`: one changed op, the svc op
+    printf '%s\n' '== bot@192.0.2.7 [docker] #4 svc docker ==' '-> changed' \
+        "$hdr" 'bot@192.0.2.7  changed    8       1      0       0' >"$t/rsvc"
+    printf '%s\n' '== bot@192.0.2.7 [docker] #4 svc docker ==' '-> changed' \
+        '== bot@192.0.2.7 [golang] #30 pkg[script] update go ==' '-> changed' \
+        "$hdr" 'bot@192.0.2.7  changed    7       2      0       0' >"$t/rsvc2"
+    printf '%s\n' '== bot@192.0.2.7 [docker] #12 sh systemctl enable ==' '-> changed' \
+        "$hdr" 'bot@192.0.2.7  changed    8       1      0       0' >"$t/rsh"
+    osc() { # name file want(0|1)
+        local g=0; one_svc_change "$2" docker || g=1
+        if [[ $g -eq $3 ]]; then echo "ok   one_svc_change $1 -> $g"; else echo "FAIL one_svc_change $1 -> $g, wanted $3"; fails=1; fi
+    }
+    osc "svc op only" "$t/rsvc" 0
+    osc "svc and golang" "$t/rsvc2" 1
+    osc "another op" "$t/rsh" 1
+    osc "changed 0" "$t/r0" 1
+    rm -f "$t"/r*; rmdir "$t"
+
+    # the dev_desktop vars copy names an env var and does not contain the value
+    t=$(mktemp -d)
+    TP_TEST_PW=sentinel-pw TP_TEST_PW_HASH=sentinel-hash desktop_secret_vars "$t/desk.toml"
+    if grep -q '{ env = "TP_TEST_PW_HASH" }' "$t/desk.toml" \
+        && ! grep -q -F 'sentinel-hash' "$t/desk.toml" \
+        && ! grep -q -F 'sentinel-pw' "$t/desk.toml"; then
+        echo "ok   desktop_secret_vars writes an env reference and not the value"
+    else
+        echo "FAIL desktop_secret_vars"
+        fails=1
+    fi
+    unset TP_TEST_PW TP_TEST_PW_HASH
+    rm -rf "$t"
+
+    # su_tpdev: a fake su that accepts the password and exits 0. The pty
+    # closes as su exits, which used to be reported as failure before the
+    # child was reaped. The sentinel is not printed.
+    t=$(mktemp -d)
+    cat >"$t/su" << 'EOF'
+#!/usr/bin/env python3
+import os, sys
+os.write(1, b"Password: ")
+pw = b""
+while True:
+    c = os.read(0, 1)
+    if not c or c == b"\n":
+        break
+    pw += c
+if pw == os.environ["EXPECT_PW"].encode():
+    os.write(1, b"tp-su-ok")
+    sys.exit(0)
+sys.exit(1)
+EOF
+    chmod +x "$t/su"
+    local rc=0
+    (
+        sshv() { bash -c "$1"; }
+        export TP_TEST_PW=sentinel-pw EXPECT_PW=sentinel-pw PATH="$t:$PATH"
+        su_tpdev
+    ) >/dev/null || rc=$?
+    if [[ $rc -eq 0 ]]; then echo "ok   su_tpdev accepts the password when su exits 0"
+    else echo "FAIL su_tpdev returned $rc"; fails=1; fi
+    rm -rf "$t"
+    return $fails
+}

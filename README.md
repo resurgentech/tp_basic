@@ -198,7 +198,7 @@ just test-edge-matrix
 **Where the VMs run.** Every `tp-*` VM is made on veritech04 through this
 workstation's `~/repos/jaredeh/vmtool` (run from its own directory, so its
 `config.yml` and token are used in place) as `veritech04/tp-<name>`; the one
-driver is `scripts/lib/vm.sh`. Nothing of ours is installed, built or kept on
+driver is `../telepatch/scripts/harness/lib/vm.sh` (the shared test harness). Nothing of ours is installed, built or kept on
 veritech04, and nothing ssh-es to it. The base image is vmtool's
 `ubuntu2404.qcow2`, uploaded by `vmtool create` on a miss; every VM gets 1 GiB.
 One VM at a time is created, then commissioned, then onboarded:
@@ -224,14 +224,14 @@ inventory and the docker socket forward alike. The VM is deleted on every exit
 unless `--keep`. Verify that vmtool reaches veritech04 with:
 
 ```
-bash scripts/vm-host.sh check    # read-only: `vmtool hosts` shows veritech04 reachable; docker-vm.sh runs it before every VM
+bash scripts/site/run.sh vm-host.sh check    # read-only: `vmtool hosts` shows veritech04 reachable; the harness's docker-vm.sh runs it before every VM
 ```
 
 The `vt-*` VMs on veritech04 are not ours: nothing here names, stops or deletes
 a VM whose name does not start with `tp-`, and `vmtool list veritech04` is read
 only to check that our VM's address is on no other row.
 
-`scripts/image-state.sh` still captures a machine (packages by name and
+`../telepatch/scripts/harness/image-state.sh` still captures a machine (packages by name and
 architecture, pip distributions, rustup state, apt sources, `/usr/local/bin`,
 mise shims, tools, config and `/etc/profile.d` names). Idempotency and the
 svc proof still run inside a `tp-*` VM (`just docker-vm …`):
@@ -241,7 +241,7 @@ just test-idempotent ubuntu2404 rust        # apply twice in one container; the 
 just test-services ubuntu2404               # desktop_services (docker, vm_server) twice in an init-less container; svc prepare lines printed, run 2 CHANGED 0
 ```
 
-**SSH transport on a VM** (`scripts/test-vm.sh`). Creates a fresh Ubuntu
+**SSH transport on a VM** (`just test-vm`: `../telepatch/scripts/harness/test-vm.sh` with `scripts/site/vm.cases` and `scripts/site/vm-checks.sh`). Creates a fresh Ubuntu
 24.04 VM with [vmtool](https://github.com/jaredeh/vmtool), applies `container/dev_base`
 to it over SSH twice, and deletes the VM. Passes when the first run exits 0
 and the second reports `STATUS ok`, `CHANGED 0`, and `bot`'s login shell
@@ -270,10 +270,10 @@ Runs on 2026-11-04 (Ubuntu 24.04 VM, 4 GiB):
 | `dev_desktop` | 14m25s | 9s | 0 (all 16 working checks pass) | 15m48s |
 | `dev_base` | 5m50s | 1s | 0 | 7m11s |
 
-**Ansible against telepatch on a VM** (`scripts/test-vm-oracle.sh`). Two fresh
+**Ansible against telepatch on a VM** (`just test-vm-oracle`: `../telepatch/scripts/harness/test-vm-oracle.sh` with `scripts/site/oracle.cases`). Two fresh
 VMs from the same image, one at a time: `ansible-playbook` from this machine
 runs the original playbook on one, `tp-basic run --host` runs the port on the
-other, and the two states are diffed by `scripts/lib/compare.sh`. Each side runs
+other, and the two states are diffed by `../telepatch/scripts/harness/lib/compare.sh`. Each side runs
 twice and both passes are timed, so the run also answers how the two tools
 compare on a fresh host and on a converged one.
 
@@ -331,7 +331,7 @@ Each script has a `--self-test` that checks its comparison logic with no
 docker, VM or network; `just test-oracle-selftest` runs both.
 
 **Intended differences.** Both oracles compare through one function,
-`compare_captures` in `scripts/lib/compare.sh`. Where telepatch deliberately
+`compare_captures` in `../telepatch/scripts/harness/lib/compare.sh`. Where telepatch deliberately
 differs from Ansible, `tests/oracle/intended/<container>.txt` (used for every
 distro of that container; no file means an exact match) lists it, one per
 line: `+<section>|<line>` when telepatch adds the line, `-<section>|<line>`

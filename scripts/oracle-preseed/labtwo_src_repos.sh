@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pre-seed for the src_repos oracle case (T158 adds the case to
-# scripts/test-vm-oracle.sh; oracle_config does not accept labtwo_src_repos
+# the harness's test-vm-oracle.sh; oracle_config does not accept labtwo_src_repos
 # yet, so nothing runs this script today). Runs as root on both VMs. The old
 # labtwo result: a separate /etc/apt/sources.list.d/ubuntu-src.sources with
 # deb-src entries, which the port removes (it sets deb-src on the distro's own

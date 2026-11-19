@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pre-seed for the labtwo_hashicorp_packer oracle case (scripts/test-vm-oracle.sh):
+# Pre-seed for the labtwo_hashicorp_packer oracle case (the harness's test-vm-oracle.sh):
 # runs as root on both VMs before either side. hashicorp_packer adds the admin
 # users to `kvm` and `libvirt`, groups that exist only after vm_server. The
 # Ansible vm_server role is not run in this case: its telepatch port is a

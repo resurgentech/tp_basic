@@ -27,14 +27,14 @@
 #          is removed before the capture.
 #       4. Telepatch side: build/tp-basic copied in, `tp-basic run edge --local`
 #          twice; the second run must exit 0 with CHANGED 0.
-#       5. scripts/image-state.sh on both, `compare_captures` (lib/compare.sh)
+#       5. the harness's image-state.sh on both, `compare_captures` (its lib/compare.sh)
 #          with no intended-differences file; the marker's sha256 must equal
 #          `printf 'edge\n' | sha256sum` and /usr/local/bin/edge-jq must be the
 #          jq 1.7.1 binary, on both sides.
 #       Budget 10 minutes (over it prints `budget: exceeded` and continues);
 #       hard stop 30 minutes (the containers are killed, exit 1). The env
 #       overrides TP_EDGE_BUDGET_SECS / TP_EDGE_STOP_SECS may only lower them.
-#       On exit both containers are removed; docker-vm.sh deletes the VM.
+#       On exit both containers are removed; the harness's docker-vm.sh deletes the VM.
 #   scripts/test-edge.sh image <distro>   prints the distro's stock image (exit 2
 #       for omarchy or an unknown name). No docker.
 #   scripts/test-edge.sh --self-test      stub docker, no daemon, no VM.
@@ -46,10 +46,13 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck source=lib/compare.sh
-source "$ROOT/scripts/lib/compare.sh"
-# shellcheck source=lib/docker-guard.sh
-source "$ROOT/scripts/lib/docker-guard.sh"
+# the shared harness (../telepatch/scripts/harness) and this repo's config for it
+# shellcheck source=site/site.sh
+source "$ROOT/scripts/site/site.sh"
+# shellcheck source=/dev/null
+source "$TP_HARNESS/lib/compare.sh"
+# shellcheck source=/dev/null
+source "$TP_HARNESS/lib/docker-guard.sh"
 
 EDGE_BUDGET=600
 EDGE_STOP=1800
@@ -291,10 +294,10 @@ cell() {
     fi
     docker exec "$CT" rm -f /tmp/tp-basic
 
-    echo "=== capture: scripts/image-state.sh on both ==="
+    echo "=== capture: the harness's image-state.sh on both ==="
     for side in ansible telepatch; do
         c=$CA; [[ $side == telepatch ]] && c=$CT
-        docker cp -q "$ROOT/scripts/image-state.sh" "$c:/tmp/image-state.sh"
+        docker cp -q "$TP_HARNESS/image-state.sh" "$c:/tmp/image-state.sh"
         docker exec "$c" sh /tmp/image-state.sh >"$out/$side.state"
         docker exec "$c" sh /tmp/image-state.sh --versions >"$out/$side.versions"
         docker exec "$c" rm -f /tmp/image-state.sh

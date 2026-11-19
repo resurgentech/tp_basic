@@ -5,10 +5,10 @@
 # test-edge`, ubuntu2404 only.
 #
 #   scripts/test-edge-matrix.sh run        on this machine: refuses when a tp-*
-#       VM is already listed by `vmtool list veritech04` (scripts/lib/vm.sh's
+#       VM is already listed by `vmtool list <the VM host>` (the harness's lib/vm.sh's
 #       vm_tp_rows, through its wrapper; vt-* and other rows are ignored and never
 #       printed) or when run inside a docker-vm VM (TP_DOCKER_VM set). Then
-#       `just musl` (build/tp-basic) and one `scripts/docker-vm.sh run` whose
+#       `just musl` (build/tp-basic) and one harness `docker-vm.sh run` whose
 #       command is this script's `cells`.
 #   scripts/test-edge-matrix.sh cells      inside that VM only (the docker guard
 #       first): for each distro in tests/plans.rs order, `test-edge.sh cell
@@ -26,10 +26,13 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 die() { echo "test-edge-matrix: $*" >&2; exit 2; }
 VM_TAG=test-edge-matrix
-# shellcheck source=lib/vm.sh
-source "$ROOT/scripts/lib/vm.sh"
-# shellcheck source=lib/docker-guard.sh
-source "$ROOT/scripts/lib/docker-guard.sh"
+# the shared harness (../telepatch/scripts/harness) and this repo's config for it
+# shellcheck source=site/site.sh
+source "$ROOT/scripts/site/site.sh"
+# shellcheck source=/dev/null
+source "$TP_HARNESS/lib/vm.sh"
+# shellcheck source=/dev/null
+source "$TP_HARNESS/lib/docker-guard.sh"
 
 # matrix_distros : tests/plans.rs DISTROS, in order (the plan snapshots' list).
 matrix_distros() {
@@ -58,7 +61,7 @@ matrix_no_tp_vm() {
 
 matrix_build() { (cd "$ROOT" && just musl); }
 matrix_boot() {
-    bash "$ROOT/scripts/docker-vm.sh" run -- bash "$ROOT/scripts/test-edge-matrix.sh" cells
+    bash "$TP_HARNESS/docker-vm.sh" run -- bash "$ROOT/scripts/test-edge-matrix.sh" cells
 }
 
 matrix_run() {
@@ -183,8 +186,8 @@ matrix_self_test() {
     mrun "run: inside a docker-vm VM refuses (that would be a second VM)" 2 "" TP_DOCKER_VM=tp-docker-x
     grep -q '^vmtool' "$t/boot.log" && bad "run: listed after the TP_DOCKER_VM refusal" || ok "run: refused before any vmtool call"
     # the boot is docker-vm.sh once, running this script's cells
-    if grep -qE '^ *bash "\$ROOT/scripts/docker-vm.sh" run -- bash "\$ROOT/scripts/test-edge-matrix.sh" cells$' "$self" \
-        && [[ $(grep -cE '^ *bash "\$ROOT/scripts/docker-vm.sh" run' "$self") -eq 1 ]]; then ok "run: one docker-vm.sh run, the cells inside it"
+    if grep -qE '^ *bash "\$TP_HARNESS/docker-vm.sh" run -- bash "\$ROOT/scripts/test-edge-matrix.sh" cells$' "$self" \
+        && [[ $(grep -cE '^ *bash "\$TP_HARNESS/docker-vm.sh" run' "$self") -eq 1 ]]; then ok "run: one docker-vm.sh run, the cells inside it"
     else bad "run: matrix_boot is not one docker-vm.sh run of the cells"; fi
     rm -rf "$t"
     return $fails
