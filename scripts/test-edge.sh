@@ -366,7 +366,7 @@ edge_self_test() {
     local vm=(TP_DOCKER_VM=tp-docker-x DOCKER_STUB_LABELS='["tp-docker-vm=tp-docker-x"]')
 
     # guard refusal: outside docker-vm, exit 2 before any docker command
-    if run "guard: cell outside a tp-* VM" 2 'docker workloads run only in a tp-\* VM' -- cell ubuntu2404; then
+    if run "guard: cell outside a disposable daemon" 2 'docker workloads run only on a disposable daemon' -- cell ubuntu2404; then
         n=$(wc -l <"$DOCKER_STUB_LOG")
         [[ $n -eq 0 ]] && echo "ok   guard: no docker call before the refusal" || { echo "FAIL guard: $n docker calls"; fails=1; }
     fi

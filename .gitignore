@@ -2,3 +2,4 @@
 /build/
 build/
 inventories/*.local.toml
+/.env

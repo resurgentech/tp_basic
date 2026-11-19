@@ -1,3 +1,7 @@
+# Settings (TP_MACHINES, the machine provider of the VM runners) come from .env
+# (gitignored; .env.example shows them).
+set dotenv-load
+
 # Lint, as telepatch's `just lint`: rustfmt and clippy with warnings denied.
 lint:
     cargo fmt --check
