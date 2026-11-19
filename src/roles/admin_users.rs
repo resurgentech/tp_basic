@@ -61,7 +61,7 @@
 use telepatch::facts::os::{Distro, Family, Os};
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
+use crate::vars::AdminUsersVars;
 
 /// `visudo -cf` on the candidate before it replaces the live file, as the
 /// YAML (`main.yml:9,17`, `per_user.yml:41`); a bad line never lands, so a
@@ -159,7 +159,7 @@ pub(crate) fn secure_path_line(os: &Os) -> Option<&'static str> {
 }
 
 #[role]
-pub async fn admin_users(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn admin_users<V>(h: &Host<V>, vars: &AdminUsersVars) -> Result<(), TraceError> {
     // `main.yml:3-9`. sudo reads `/etc/sudoers.d` only through this
     // directive. `@includedir` is the current spelling (sudo >= 1.9.1;
     // every supported sudo is, sudo-rs on Ubuntu 26.04 included) and Ansible's
@@ -200,7 +200,7 @@ pub async fn admin_users(h: &Host<Vars>) -> Result<(), TraceError> {
     }
 
     let group = sudo_group(&h.os);
-    for u in &h.vars.admin_users.admin_users {
+    for u in &vars.admin_users {
         // `per_user.yml:3-24`, three tasks as one op. The YAML set the shell
         // and the password only when the first task created the account
         // (`when: add_users.changed`, `per_user.yml:11-18`), and so does the
@@ -223,7 +223,7 @@ pub async fn admin_users(h: &Host<Vars>) -> Result<(), TraceError> {
         let user = h.user(u).shell_on_create("/bin/bash").groups_add([group]);
         // `None` (no value in the vars file) leaves a new account locked,
         // which is what an empty `default_password` did.
-        if let Some(pw) = &h.vars.admin_users.default_password {
+        if let Some(pw) = &vars.default_password {
             user.password_hash(pw);
         }
 

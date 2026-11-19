@@ -4,10 +4,8 @@
 
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 #[role]
-pub async fn edge_extra(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn edge_extra<V>(h: &Host<V>) -> Result<(), TraceError> {
     h.pkg(["stable"]).rustup().components(["rust-src"]);
     Ok(())
 }

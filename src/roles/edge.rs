@@ -24,8 +24,6 @@ use telepatch::facts::os::{Distro, Family};
 use telepatch::ops::repo::AptRepo;
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 const BASE: &str = "https://download.docker.com/linux";
 
 /// `jq-linux-amd64` line of the jq 1.7.1 `sha256sum.txt`.
@@ -34,7 +32,7 @@ const JQ_SHA256: &str = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b8
 
 /// Docker's apt repository for `path` (`debian` or `ubuntu`), then
 /// `docker-ce-cli` only.
-fn docker_apt(h: &Host<Vars>, path: &str) -> Result<(), TraceError> {
+fn docker_apt<V>(h: &Host<V>, path: &str) -> Result<(), TraceError> {
     let suite = h
         .os
         .codename()
@@ -50,7 +48,7 @@ fn docker_apt(h: &Host<Vars>, path: &str) -> Result<(), TraceError> {
 }
 
 /// The family's Docker edge. Amazon and Arch stop after the virtual name.
-fn docker(h: &Host<Vars>) -> Result<(), TraceError> {
+fn docker<V>(h: &Host<V>) -> Result<(), TraceError> {
     match &h.os.distro {
         Distro::Ubuntu | Distro::PopOs => docker_apt(h, "ubuntu"),
         Distro::Debian => docker_apt(h, "debian"),
@@ -75,7 +73,7 @@ fn docker(h: &Host<Vars>) -> Result<(), TraceError> {
 }
 
 #[role]
-pub async fn edge(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn edge<V>(h: &Host<V>) -> Result<(), TraceError> {
     match h.os.family {
         Family::Debian => h.pkg(["curl", "ca-certificates", "zlib1g-dev", "libz-dev"]),
         Family::RedHat => {

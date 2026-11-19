@@ -34,8 +34,6 @@
 
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 /// The intent of `nvm_node_version: lts` (`inventories/group_vars/all:35`) is
 /// a stable Node on every login shell. The call below asks mise for `node`
 /// with `Present`: the first run installs mise's default request for a bare
@@ -53,7 +51,7 @@ use crate::vars::Vars;
 /// -1'` prints the version `lts` resolves to today.
 /// Source: https://mise.jdx.dev/lang/node.html (accessed 2026-11-03)
 #[role]
-pub async fn node(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn node<V>(h: &Host<V>) -> Result<(), TraceError> {
     h.pkg(["node"]).mise();
     Ok(())
 }

@@ -53,14 +53,14 @@
 
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
+use crate::vars::SystemdTimeVars;
 
 #[role]
-pub async fn systemd_time(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn systemd_time<V>(h: &Host<V>, vars: &SystemdTimeVars) -> Result<(), TraceError> {
     // Implicit in the YAML; see the module comment.
     h.pkg(["tzdata"]);
     // main.yml:3-11, the read and the `set-timezone`, as one guarded op.
-    h.timezone(&h.vars.systemd_time.iana_tz);
+    h.timezone(&vars.iana_tz);
     Ok(())
 }
 

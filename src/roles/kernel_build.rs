@@ -66,8 +66,6 @@
 use telepatch::facts::os::{Distro, Family, Os};
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 /// `inventories/group_vars/all:8`. Ubuntu and Pop!_OS.
 fn ubuntu_based(os: &Os) -> bool {
     matches!(os.distro, Distro::Ubuntu | Distro::PopOs)
@@ -107,7 +105,7 @@ fn amazonlinux2023_based(os: &Os) -> bool {
 // installs the same packages: the names are already present when this op
 // runs, and the op changes nothing.
 #[role]
-pub async fn kernel_build(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn kernel_build<V>(h: &Host<V>) -> Result<(), TraceError> {
     // main.yml:4-30. Dropped branches (debian10, amazonlinux2,
     // debian_long.yml) are not ported (see the module doc).
     if ubuntu_based(&h.os) {

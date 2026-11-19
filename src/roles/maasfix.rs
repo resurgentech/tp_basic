@@ -111,8 +111,6 @@
 use telepatch::facts::os::Distro;
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 /// `apt_sources_ubuntu2404.yml:5`, the comment the file holds, and nothing
 /// else, once `ubuntu.sources` exists.
 const POINTER: &str = "# Ubuntu sources have moved to /etc/apt/sources.list.d/ubuntu.sources\n";
@@ -140,7 +138,7 @@ ExecStart=/lib/systemd/systemd-networkd-wait-online --any --timeout=30
 ";
 
 #[role]
-pub async fn maasfix(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn maasfix<V>(h: &Host<V>) -> Result<(), TraceError> {
     // `main.yml:5,9`: `ubuntu2404_based`, widened to "and later" (module
     // comment). `major()` is the year of an Ubuntu or Pop!_OS release, so
     // `>= 24` is 24.04 and everything after it.

@@ -46,7 +46,7 @@ use telepatch::facts::os::{Distro, Family, Os};
 use telepatch::ops::repo::AptRepo;
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
+use crate::vars::DockerVars;
 
 /// Docker's engine packages, the set Docker's install pages list and the
 /// Galaxy role installed by default (the YAML itself holds no list or pin
@@ -124,7 +124,7 @@ pub fn check_distro(os: &Os) -> Result<(), TraceError> {
 }
 
 #[role]
-pub async fn docker(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn docker<V>(h: &Host<V>, vars: &DockerVars) -> Result<(), TraceError> {
     let src = source(&h.os)?;
     match &src {
         Source::Apt { path } => {
@@ -234,7 +234,7 @@ pub async fn docker(h: &Host<Vars>) -> Result<(), TraceError> {
     // root-equivalent ("grants root-level privileges to the user", Docker's
     // post-install page), which is why only these users get it.
     // Source: https://docs.docker.com/engine/install/linux-postinstall/ (accessed 2026-11-03)
-    for u in &h.vars.docker.admin_users {
+    for u in &vars.admin_users {
         h.user(u).groups_add(["docker"]);
     }
     Ok(())

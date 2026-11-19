@@ -75,13 +75,11 @@
 use telepatch::facts::os::Distro;
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 /// The old labtwo role's deb-src-only copy of `ubuntu.sources`.
 const LEGACY_SRC: &str = "/etc/apt/sources.list.d/ubuntu-src.sources";
 
 #[role]
-pub async fn src_repos(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn src_repos<V>(h: &Host<V>) -> Result<(), TraceError> {
     // main.yml:4-15. `debian_based` (`inventories/group_vars/all:6`) tests
     // the distribution. Nothing runs elsewhere.
     if !matches!(h.os.distro, Distro::Debian | Distro::Ubuntu | Distro::PopOs) {

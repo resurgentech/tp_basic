@@ -40,7 +40,7 @@ fn rust_build_entry(h: Host<Vars>) -> PlaybookFuture {
 /// docker container is named `rust_build`. Equivalence: see `rust_build.rs`.
 async fn rust_build_playbook(h: &Host<Vars>) -> Result<(), TraceError> {
     dev_common(h).await?;
-    rust_build(h).await
+    rust_build(h, &h.vars.rust_build).await
 }
 
 fn kernel_build_entry(h: Host<Vars>) -> PlaybookFuture {
@@ -75,6 +75,6 @@ async fn latest_kernel_build(h: &Host<Vars>) -> Result<(), TraceError> {
     dev_common(h).await?;
     src_repos(h).await?;
     kernel_build(h).await?;
-    rust_build(h).await?;
-    rust_kernel(h).await
+    rust_build(h, &h.vars.rust_build).await?;
+    rust_kernel(h, &h.vars.rust_kernel).await
 }

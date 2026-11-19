@@ -146,7 +146,7 @@ use telepatch::facts::os::Distro;
 use telepatch::ops::repo::AptRepo;
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
+use crate::vars::CudaVars;
 
 /// `install_nvidia_container_toolkit.yml:23-35`, the legacy `.list` the YAML wrote.
 const LEGACY_LIST: &str = "/etc/apt/sources.list.d/nvidia-container-toolkit.list";
@@ -187,14 +187,14 @@ fn keyring_version(url: &str) -> Result<&str, TraceError> {
 }
 
 #[role]
-pub async fn cuda(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn cuda<V>(h: &Host<V>, vars: &CudaVars) -> Result<(), TraceError> {
     // The YAML's `ubuntu2404_based`, widened to "and later" (module comment).
     if !matches!(h.os.distro, Distro::Ubuntu | Distro::PopOs)
         || !h.os.version.major().is_some_and(|m| m >= 24)
     {
         return Ok(());
     }
-    let v = &h.vars.cuda;
+    let v = vars;
     h.pkg(["curl", "ca-certificates"]);
     // install_keyring.yml:2-25; the version follows the file.
     h.pkg(["cuda-keyring"])

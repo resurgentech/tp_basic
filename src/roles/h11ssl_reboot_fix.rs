@@ -85,10 +85,8 @@
 use telepatch::facts::os::Distro;
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 #[role]
-pub async fn h11ssl_reboot_fix(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn h11ssl_reboot_fix<V>(h: &Host<V>) -> Result<(), TraceError> {
     // `main.yml:3-4`: `ubuntu2404_based`, widened to "and later" (module
     // comment). `major()` is the year of an Ubuntu or Pop!_OS release.
     if !matches!(h.os.distro, Distro::Ubuntu | Distro::PopOs)

@@ -99,21 +99,21 @@ async fn labtwo(h: &Host<Vars>) -> Result<(), TraceError> {
         any = true;
     }
     if h.in_group("servers") || h.in_group("storage_servers") {
-        admin_users(h).await?;
+        admin_users(h, &h.vars.admin_users).await?;
         root_user(h).await?;
         dev_common(h).await?;
         src_repos(h).await?;
         kernel_build(h).await?;
-        docker(h).await?;
-        vm_server(h).await?;
-        hashicorp_packer(h).await?;
-        rust_build(h).await?;
+        docker(h, &h.vars.docker).await?;
+        vm_server(h, &h.vars.vm_server).await?;
+        hashicorp_packer(h, &h.vars.hashicorp_packer).await?;
+        rust_build(h, &h.vars.rust_build).await?;
         tmux(h).await?;
-        systemd_time(h).await?;
+        systemd_time(h, &h.vars.systemd_time).await?;
         any = true;
     }
     if h.in_group("gpu_servers") {
-        cuda(h).await?;
+        cuda(h, &h.vars.cuda).await?;
         any = true;
     }
     if any {
@@ -138,7 +138,7 @@ fn labtwo_systemd_time_entry(h: Host<Vars>) -> PlaybookFuture {
 /// `playbooks/labtwo.yml`, the `systemd_time` entry of the `servers` and
 /// `storage_servers` play's role list (`ansible_labtwo_2`).
 async fn labtwo_systemd_time(h: &Host<Vars>) -> Result<(), TraceError> {
-    systemd_time(h).await
+    systemd_time(h, &h.vars.systemd_time).await
 }
 
 fn labtwo_root_user_entry(h: Host<Vars>) -> PlaybookFuture {
@@ -159,8 +159,8 @@ fn labtwo_hashicorp_packer_entry(h: Host<Vars>) -> PlaybookFuture {
 /// and `storage_servers` play's role list (`ansible_labtwo_2`): the packer
 /// role relies on `vm_server` for the `kvm` and `libvirt` groups.
 async fn labtwo_hashicorp_packer(h: &Host<Vars>) -> Result<(), TraceError> {
-    vm_server(h).await?;
-    hashicorp_packer(h).await
+    vm_server(h, &h.vars.vm_server).await?;
+    hashicorp_packer(h, &h.vars.hashicorp_packer).await
 }
 
 fn labtwo_h11ssl_reboot_fix_entry(h: Host<Vars>) -> PlaybookFuture {
@@ -179,5 +179,5 @@ fn labtwo_cuda_entry(h: Host<Vars>) -> PlaybookFuture {
 /// `playbooks/labtwo.yml`, the `gpu_servers` play: its one role. No reboot
 /// barrier here: the playbook step (T157) places `h.reboot().if_pending()`.
 async fn labtwo_cuda(h: &Host<Vars>) -> Result<(), TraceError> {
-    cuda(h).await
+    cuda(h, &h.vars.cuda).await
 }

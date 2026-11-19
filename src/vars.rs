@@ -2,9 +2,8 @@
 //! repo for the parts the ported roles use.
 //!
 //! `Vars` is a struct of role sections, one vars struct per role, and a role
-//! reads only its own: `h.vars.rust_build.admin_users`. (The structs live
-//! here, not in the role files, so adding one does not shift the `sh!`
-//! source lines the plan snapshots record.) A vars file is layered per
+//! reads only its own, passed as an argument: `rust_build(h, &h.vars.rust_build)`.
+//! (The structs live here for now; they move with their roles.) A vars file is layered per
 //! section by `telepatch::vars`: the role's `[section]`, then a top-level
 //! key of the same name (every role with a field of that name), then the
 //! playbook's defaults (`services_vm` and `reboot_vm` alone supply any), then the role's

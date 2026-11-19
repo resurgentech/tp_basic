@@ -16,10 +16,8 @@
 use telepatch::facts::os::Family;
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 #[role]
-pub async fn tmux(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn tmux<V>(h: &Host<V>) -> Result<(), TraceError> {
     // `tmux` is a distro package on every family. `tmuxp` is one only on
     // the Debian family (Debian 12 1.27.0, Ubuntu 24.04 1.38.0) and Arch
     // (1.76.0, `extra`, so Omarchy too); Fedora, the EL family and Amazon

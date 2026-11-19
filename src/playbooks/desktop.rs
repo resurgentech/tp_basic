@@ -42,13 +42,13 @@ fn dev_desktop_entry(h: Host<Vars>) -> PlaybookFuture {
 /// so neither is in `Vars`. `docker` and `vm_server` are also applied by
 /// `playbooks/minikube.yml`, which this repo does not port.
 async fn dev_desktop(h: &Host<Vars>) -> Result<(), TraceError> {
-    admin_users(h).await?;
+    admin_users(h, &h.vars.admin_users).await?;
     dev_common(h).await?;
-    docker(h).await?;
-    vm_server(h).await?;
+    docker(h, &h.vars.docker).await?;
+    vm_server(h, &h.vars.vm_server).await?;
     node(h).await?;
     golang(h).await?;
-    rust_build(h).await?;
+    rust_build(h, &h.vars.rust_build).await?;
     tmux(h).await
 }
 
@@ -59,7 +59,7 @@ fn dev_desktop_kept_entry(h: Host<Vars>) -> PlaybookFuture {
 /// The roles of `dev_desktop` whose end state the VM oracle compares with
 /// the Ansible run. `admin_users` and `tmux`.
 async fn dev_desktop_kept(h: &Host<Vars>) -> Result<(), TraceError> {
-    admin_users(h).await?;
+    admin_users(h, &h.vars.admin_users).await?;
     tmux(h).await
 }
 
@@ -74,8 +74,8 @@ fn desktop_services_entry(h: Host<Vars>) -> PlaybookFuture {
 /// ship no curl; the rest of `dev_desktop`'s chain would only add minutes.
 async fn desktop_services(h: &Host<Vars>) -> Result<(), TraceError> {
     h.pkg(["curl", "ca-certificates"]);
-    docker(h).await?;
-    vm_server(h).await
+    docker(h, &h.vars.docker).await?;
+    vm_server(h, &h.vars.vm_server).await
 }
 
 /// The playbook's own `Description=` for the probe unit: layer 3, above the

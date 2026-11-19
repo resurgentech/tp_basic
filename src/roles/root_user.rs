@@ -98,7 +98,6 @@
 use telepatch::{Host, TraceError, role};
 
 use crate::roles::admin_users::{INCLUDEDIR, INCLUDEDIR_RE, secure_path_line};
-use crate::vars::Vars;
 
 /// `main.yml:34,42`.
 const VISUDO: &str = "/usr/sbin/visudo -cf %s";
@@ -107,7 +106,7 @@ const VISUDO: &str = "/usr/sbin/visudo -cf %s";
 const SECURE_PATH_RE: &str = r"^Defaults\s*secure_path";
 
 #[role]
-pub async fn root_user(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn root_user<V>(h: &Host<V>) -> Result<(), TraceError> {
     // main.yml:20-26.
     h.file("/root/.ssh").dir().mode(0o700).owner("root:root");
     // main.yml:28-34 (`:31-32` spelled with `@`), with admin_users' pair

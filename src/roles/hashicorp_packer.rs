@@ -81,7 +81,7 @@ use telepatch::facts::os::Family;
 use telepatch::ops::repo::AptRepo;
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
+use crate::vars::HashicorpPackerVars;
 
 /// `main.yml:1-30`, the legacy `.list` the YAML wrote.
 const LEGACY_LIST: &str = "/etc/apt/sources.list.d/hashicorp.list";
@@ -93,7 +93,10 @@ const LEGACY_KEY: &str = "/etc/apt/trusted.gpg.d/hashicorp.gpg";
 const BASE: &str = "https://apt.releases.hashicorp.com";
 
 #[role]
-pub async fn hashicorp_packer(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn hashicorp_packer<V>(
+    h: &Host<V>,
+    vars: &HashicorpPackerVars,
+) -> Result<(), TraceError> {
     // The YAML is apt only; other families get no op.
     if h.os.family != Family::Debian {
         return Ok(());
@@ -117,7 +120,7 @@ pub async fn hashicorp_packer(h: &Host<Vars>) -> Result<(), TraceError> {
     });
     h.pkg(["packer"]);
     // per_user.yml:3-10. The groups come from `vm_server`.
-    for u in &h.vars.hashicorp_packer.admin_users {
+    for u in &vars.admin_users {
         h.user(u).groups_add(["kvm", "libvirt"]);
     }
     Ok(())

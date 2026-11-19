@@ -101,7 +101,7 @@
 use telepatch::facts::os::{Distro, Family, Os};
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::{RustBuildVars, Vars};
+use crate::vars::RustBuildVars;
 
 /// Amazon is not in this family (`inventories/group_vars/all:4`); it has its
 /// own branch below. A copy of the flag in `dev_common.rs`, which keeps its
@@ -148,7 +148,7 @@ fn users(vars: &RustBuildVars) -> Vec<String> {
 }
 
 #[role]
-pub async fn rust_build(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn rust_build<V>(h: &Host<V>, vars: &RustBuildVars) -> Result<(), TraceError> {
     // One branch per image; an image no flag matches gets none. The apt cache
     // refresh the YAML left to the Dockerfile's `apt-get update` is the
     // engine's, once before the first apt install.
@@ -187,7 +187,7 @@ pub async fn rust_build(h: &Host<Vars>) -> Result<(), TraceError> {
     }
 
     // Once per user.
-    for u in users(&h.vars.rust_build) {
+    for u in users(vars) {
         // Every op through `s` runs in `u`'s persistent login bash, not the
         // passwd shell the YAML parsed. The installer adds
         // `. "$HOME/.cargo/env"` to `~/.profile` (observed 2026-10-30), which

@@ -63,8 +63,6 @@
 use telepatch::ops::pkg::{BinaryRelease, Latest, Sum};
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 /// Intent: any user's login shell runs `go`; Go is the newest stable
 /// release. A `pkg` with a `binary_release` source wanting `Latest`.
 /// What the engine does with it:
@@ -108,7 +106,7 @@ use crate::vars::Vars;
 /// Source: https://go.dev/dl/ (accessed 2026-11-03)
 /// Source: https://go.dev/doc/install (accessed 2026-11-03)
 #[role]
-pub async fn golang(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn golang<V>(h: &Host<V>) -> Result<(), TraceError> {
     h.pkg(["go"])
         .binary_release(
             BinaryRelease::new()

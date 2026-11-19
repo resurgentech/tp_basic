@@ -67,7 +67,7 @@
 use telepatch::facts::os::{Distro, Family, Os};
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
+use crate::vars::VmServerVars;
 
 /// Where the packages put the daemon, which decides the socket start.
 enum Kit {
@@ -102,7 +102,7 @@ fn kit(os: &Os) -> Result<Kit, TraceError> {
 }
 
 #[role]
-pub async fn vm_server(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn vm_server<V>(h: &Host<V>, vars: &VmServerVars) -> Result<(), TraceError> {
     // The package sets are the user's decision (2026-11-04) and resolve on
     // every family covered (probed 2026-11-03 in throwaway containers):
     // Ubuntu 24.04 libvirt 10.0.0, `virtinst` 4.1.0, `bridge-utils` 1.7.1;
@@ -189,7 +189,7 @@ pub async fn vm_server(h: &Host<Vars>) -> Result<(), TraceError> {
     // after `libvirt` + `qemu-base` (the sysusers entry
     // `/usr/lib/sysusers.d/libvirt.conf`). The YAML asked for it on Arch and
     // Amazon Linux too and failed there, having installed nothing.
-    for u in &h.vars.vm_server.admin_users {
+    for u in &vars.admin_users {
         h.user(u).groups_add(["libvirt"]);
     }
     Ok(())

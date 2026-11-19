@@ -54,8 +54,6 @@ use telepatch::facts::os::{Distro, Family, Os};
 use telepatch::ops::pkg::{InstallerScript, Latest};
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::Vars;
-
 /// Amazon Linux is not in this family, although telepatch parses it as
 /// `Family::RedHat`: it has its own task file per release and never takes the
 /// RedHat branch. The bake file maps amazonlinux2023 to the `redhat`
@@ -90,7 +88,7 @@ fn amazonlinux2023_based(os: &Os) -> bool {
 }
 
 #[role]
-pub async fn dev_common(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn dev_common<V>(h: &Host<V>) -> Result<(), TraceError> {
     // One branch per image; an image no flag matches gets none.
     if debian_based(&h.os) {
         // `python3-apt` is what Ansible's `apt` module imports on the target;

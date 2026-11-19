@@ -91,7 +91,7 @@
 use telepatch::facts::os::{Distro, Family, Os};
 use telepatch::{Host, TraceError, role};
 
-use crate::vars::{RustKernelVars, Vars};
+use crate::vars::RustKernelVars;
 
 /// `inventories/group_vars/all:6`. Tests the distribution, not the family.
 /// A copy of the fn in `rust_build.rs` (private there).
@@ -116,7 +116,7 @@ fn users(vars: &RustKernelVars) -> Vec<String> {
 }
 
 #[role]
-pub async fn rust_kernel(h: &Host<Vars>) -> Result<(), TraceError> {
+pub async fn rust_kernel<V>(h: &Host<V>, vars: &RustKernelVars) -> Result<(), TraceError> {
     // `libclang-dev` is the development metapackage for libclang, which
     // bindgen uses to read the kernel's C. On Debian the `clang` package alone left
     // no `libclang-dev` (observed in `rust_build-ubuntu2604`: `libclang1-21`
@@ -146,7 +146,7 @@ pub async fn rust_kernel(h: &Host<Vars>) -> Result<(), TraceError> {
         h.pkg(["clang-devel"]);
     }
 
-    for u in users(&h.vars.rust_kernel) {
+    for u in users(vars) {
         // A fresh login environment of `u`: `~` is u's home and
         // `~/.cargo/bin` is on PATH. Components are per toolchain per user,
         // so each user gets its own `rust-src` and `bindgen`.
