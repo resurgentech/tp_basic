@@ -1,8 +1,8 @@
 //! Test-only playbooks for the reboot barrier (T103), not in any YAML.
 //!
 //! `reboot_vm` proves the barrier; `reboot_vm_clean` (T171) removes the two
-//! files `reboot_vm` leaves in `/etc` from a host it ran on (veritech03 in
-//! T170; also a VM kept with `scripts/test-vm.sh --keep ... reboot_vm`). Its
+//! files `reboot_vm` leaves in `/etc` from a host it ran on (a lab host in
+//! T170; also a VM kept with telepatch's `scripts/harness/test-vm.sh --keep ... reboot_vm`). Its
 //! reboot mark needs no cleanup: it lives in `/run/telepatch`, a tmpfs the
 //! boot empties, and its undo stage is removed when the run ends.
 

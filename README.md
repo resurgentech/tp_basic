@@ -32,7 +32,7 @@ which branches were kept, dropped or fixed, and why. The YAML it replaced is
 gone; `../tp_roles/conversion/SOURCE` records the ansible commit the ports
 were made from (the one copy; `just check-conversion` lives there too, and
 this repo has no `conversion/` of its own). The lab servers' playbook and its
-two roles are in the sibling repo [tp_labtwo](../tp_labtwo).
+two roles moved to a private site.
 
 ## Build and run
 
@@ -66,8 +66,8 @@ under `build/`, gitignored.
 **The gate is `just test-edge`.** The local half runs here: telepatch's
 `cargo test --workspace`, this repo's `cargo test --test plans` (the plan
 snapshots and `plans_are_byte_identical`), `scripts/test-edge.sh --self-test`
-and `just musl`. Then `just docker-vm test-edge-cell ubuntu2404` runs one
-cell in a fresh 1 GiB `tp-*` VM. Both sides start from stock `ubuntu:24.04`,
+and `just musl`. Then `just test-edge-cell ubuntu2404`, against the docker
+endpoint of a disposable daemon (`DOCKER_HOST`, `TP_DOCKER_VM`, the daemon labelled `tp-docker-vm=<name>`), runs one cell. Both sides start from stock `ubuntu:24.04`,
 pulled inside the VM, in containers with `sleep` as PID 1. Each side gets the
 same bootstrap (`python3`, `python3-apt`, `python3-venv`, which Ansible needs
 on the target). The Ansible side then runs `playbooks/edge` once from a
@@ -95,60 +95,28 @@ just test-edge
 
 **The full edge matrix is manual: Jared starts it.** `just test-edge-matrix`
 is not a goal gate. It runs the same cell on every distro of
-`tests/plans.rs`, one after another, in one 1 GiB `tp-*` VM, each from its
+`tests/plans.rs`, one after another, on one docker endpoint, each from its
 stock image (`debian:12`, `debian:13`, `ubuntu:24.04`, `ubuntu:26.04`,
 `fedora:43`, `fedora:44`, `rockylinux/rockylinux:9`, `rockylinux/rockylinux:10`,
 `almalinux:9`, `almalinux:10`, `amazonlinux:2023`, `archlinux:latest`). The
 bootstrap is the family's package manager (apt, dnf, pacman). omarchy has no
 stock image: the matrix prints `SKIP omarchy`, does not bake
 `../docker_images`, and its plan snapshot stays its only check. The matrix
-refuses to start when the VM host already lists a `tp-*` VM. One cell by
-hand: `just docker-vm test-edge-cell rockylinux10`.
+is started by the site that owns the machines. One cell by hand:
+`just test-edge-cell rockylinux10`, with a docker endpoint.
 
 ```
 just test-edge-matrix
 ```
 
-**Where the VMs run.** Every `tp-*` VM is made on veritech04 through this
-workstation's `~/repos/jaredeh/vmtool` (run from its own directory, so its
-`config.yml` and token are used in place) as `veritech04/tp-<name>`; the one
-driver is `../telepatch/scripts/harness/lib/vm.sh` (the shared test harness). Nothing of ours is installed, built or kept on
-veritech04, and nothing ssh-es to it. The base image is vmtool's
-`ubuntu2404.qcow2`, uploaded by `vmtool create` on a miss; every VM gets 1 GiB.
-One VM at a time is created, then commissioned, then onboarded:
-
-1. `vmtool create veritech04/tp-<name> ubuntu2404.qcow2 --memory 1 --disk-size N`
-2. pre-commission check, one ssh call as `packer` through vmtool's tunnel: the
-   hostname is not a `vt-*` name, `/proc/uptime` is less than the seconds since
-   step 1 began, and the IP `vmtool list veritech04` shows is on no other row
-   (`pre-commission check: ok (...)` in the log; a failure deletes the VM and
-   stops, and commission is never run)
-3. `vmtool playbook ... commission.yml` (its own hostname, machine-id and host
-   keys, then a reboot)
-4. post-commission check: the hostname is `tp-<name>` and the IP is on no other
-   row (`post-commission check: ok (...)`)
-5. `vmtool playbook ... setup_bot.yml` (bot, key auth; its key stays under
-   vmtool's `.machines/veritech04/tp-<name>/` and is used in place, by path)
-
-The guest is reached through vmtool's tunnel, not `ProxyJump`: the ssh option
-is `ProxyCommand=sh -c 'cd <vmtool dir> && exec ./vmtool tunnel
-veritech04/tp-<name>'` (the form `./vmtool ssh-config` prints) and the
-destination is `bot@tp-<name>`, for `tp-basic run`, the oracle's Ansible
-inventory and the docker socket forward alike. The VM is deleted on every exit
-unless `--keep`. Verify that vmtool reaches veritech04 with:
-
-```
-bash scripts/site/run.sh vm-host.sh check    # read-only: `vmtool hosts` shows veritech04 reachable; the harness's docker-vm.sh runs it before every VM
-```
-
-The `vt-*` VMs on veritech04 are not ours: nothing here names, stops or deletes
-a VM whose name does not start with `tp-`, and `vmtool list veritech04` is read
-only to check that our VM's address is on no other row.
+**Where the VMs run.** A VM comes from the machine provider named by
+`TP_MACHINES` (see `.env.example`); one is made, used and deleted
+per run, unless `--keep`. The docker tests take a docker endpoint instead.
 
 `../telepatch/scripts/harness/image-state.sh` still captures a machine (packages by name and
 architecture, pip distributions, rustup state, apt sources, `/usr/local/bin`,
 mise shims, tools, config and `/etc/profile.d` names). Idempotency and the
-svc proof still run inside a `tp-*` VM (`just docker-vm …`):
+svc proof still run against a docker endpoint:
 
 ```
 just test-idempotent ubuntu2404 rust        # apply twice in one container; the second run must change nothing
@@ -156,7 +124,7 @@ just test-services ubuntu2404               # desktop_services (docker, vm_serve
 ```
 
 **SSH transport on a VM** (`just test-vm`: `../telepatch/scripts/harness/test-vm.sh` with `scripts/site/vm.cases` and `scripts/site/vm-checks.sh`). Creates a fresh Ubuntu
-24.04 VM with [vmtool](https://github.com/jaredeh/vmtool), applies `container/dev_base`
+24.04 VM from the `TP_MACHINES` provider, applies `container/dev_base`
 to it over SSH twice, and deletes the VM. Passes when the first run exits 0
 and the second reports `STATUS ok`, `CHANGED 0`, and `bot`'s login shell
 runs `just --version` through the mise shims. It does not compare that
@@ -274,8 +242,8 @@ The harnesses read, and never write, these neighbours:
 - `../docker_images`: the pinned base images; the Ansible-side Dockerfiles
   (from the pinned commit) and the telepatch Dockerfiles (its working
   tree, run with `build/dist`), which the docker oracle reuses unmodified.
-- `~/repos/jaredeh/vmtool`: the libvirt VM tool the VM harnesses drive
-  through its CLI; VMs are named `tp-*` and deleted when the run ends.
+- the machine provider named by `TP_MACHINES`, which the VM harnesses drive;
+  its VMs are deleted when the run ends.
 
 ## License
 
