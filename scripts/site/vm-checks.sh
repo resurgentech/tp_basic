@@ -1217,8 +1217,10 @@ if [[ $container == labtwo ]]; then
     labtwo_inventory "$out/inventory.toml" "$dest" servers maas_installs H11SSL_motherboards
     RUN_TARGET=(--inventory "$out/inventory.toml")
     echo "=== labtwo pre-seeds (as root on the VM): MAAS-style sources.list, ubuntu-src.sources ==="
-    for p in labtwo_maasfix labtwo_src_repos; do
-        sshv 'sudo -n sh -s' <"$ROOT/scripts/oracle-preseed/$p.sh" || die "pre-seed $p failed"
+    # maasfix is this repo's; src_repos' is the library's (../tp_roles, T181)
+    for p in "$ROOT/scripts/oracle-preseed/labtwo_maasfix.sh" "$ROOT/../tp_roles/scripts/oracle-preseed/src_repos.sh"; do
+        [[ -f $p ]] || die "pre-seed $p not found (is ../tp_roles checked out beside this repo?)"
+        sshv 'sudo -n sh -s' <"$p" || die "pre-seed $p failed"
     done
     echo "=== image fix: the installer's autoinstall/ds=nocloud tokens out of /etc/default/grub, then update-grub ==="
     sshv 'grep -E "^GRUB_CMDLINE_LINUX" /etc/default/grub' 2>&1 | sed 's/^/     before | /'

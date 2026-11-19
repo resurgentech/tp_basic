@@ -6,31 +6,34 @@ the [ansible](https://github.com/resurgentech/ansible) repo used to hold.
 
 telepatch is the engine. This repo is what runs on it, the way a playbook
 repo relates to Ansible itself. It compiles to one static binary,
-`tp-basic`, that knows every playbook here.
+`tp-basic`, that knows every playbook here. The shared base roles (docker,
+cuda, tmux, golang and the rest) live in the library
+[tp_roles](../tp_roles) (`tp-roles-base`), which this repo's playbooks
+import; this repo holds the sites' own roles and playbooks.
 
 ## What is in it
 
 ```
 src/playbooks/container.rs   container/dev_base, container/kernel_build, container/rust, container/latest_kernel_build
 src/playbooks/desktop.rs     dev_desktop, dev_desktop_kept (the VM oracle subset: admin_users, tmux), desktop_services (docker, vm_server: the svc proofs)
-src/playbooks/labtwo.rs      labtwo (the lab servers, by inventory group) and labtwo_<role>, the VM oracle's one-role cases
-src/roles/                   dev_common, kernel_build, rust_build, rust_kernel, src_repos,
-                             admin_users, docker, vm_server, node, golang, tmux,
-                             maasfix, h11ssl_reboot_fix, root_user, hashicorp_packer, systemd_time, cuda
-src/vars.rs                  the typed vars every playbook reads (loaded from TOML)
+src/playbooks/labtwo.rs      labtwo (the lab servers, by inventory group) and labtwo_maasfix, labtwo_h11ssl_reboot_fix (the VM oracle's one-role cases)
+src/roles/                   edge, edge_extra, maasfix, h11ssl_reboot_fix (the sites' own roles)
+                             the 15 base roles (dev_common, kernel_build, rust_build, rust_kernel,
+                             src_repos, admin_users, docker, vm_server, node, golang, tmux,
+                             root_user, hashicorp_packer, systemd_time, cuda) are ../tp_roles'
+src/vars.rs                  the aggregate vars every playbook reads (loaded from TOML); the base roles' structs come from tp_roles
 vars/container.toml          vars for image builds: admin_users = ["root"], tool versions
 vars/desktop.toml            vars for dev_desktop: admin_users = ["bot", "tpdev"]
-vars/labtwo*.toml            vars for labtwo: the real run, the VM runs, and the oracle's one-role cases
+vars/labtwo*.toml            vars for labtwo: the real run and the VM runs
 scripts/                     the equivalence oracles and the VM harness (below)
-conversion/SOURCE            the ansible repo and commit the ports were made from; a role being ported keeps its YAML and understanding doc in conversion/ until it lands
 tests/plans.rs               plan snapshots: every playbook on every supported distro
 ```
 
 Each role carries its understanding as comments: what the playbook is for,
 which branches were kept, dropped or fixed, and why. The YAML it replaced is
-gone; `conversion/SOURCE` records the ansible commit the ports were made
-from, and `just check-conversion` verifies the directory against it (with
-no port in progress it holds only that header, as now). The labtwo playbook
+gone; `../tp_roles/conversion/SOURCE` records the ansible commit the ports
+were made from (the one copy; `just check-conversion` lives there too, and
+this repo has no `conversion/` of its own). The labtwo playbook
 came from a second source, `ansible_labtwo_2` (`playbooks/labtwo.yml`, a
 working tree of 67988b9); its sha256 is in `src/playbooks/labtwo.rs`, and the
 tree hashes that tied that checkout's role dirs to 79d1ca1 are in git history.
@@ -283,19 +286,18 @@ just test-vm-oracle ubuntu2404 dev_desktop_kept
 just test-vm-oracle ubuntu2404 labtwo_<role>
 ```
 
-`labtwo_<role>` is one role of the labtwo playbook: `maasfix`, `systemd_time`,
-`root_user`, `hashicorp_packer`, `h11ssl_reboot_fix` (the Ansible role dir is
-`H11SSL_reboot_fix`; the case name is lowercase because VM names allow only
-`tp-[a-z0-9-]+`) and `cuda`. The script writes a wrapper playbook into its
-export (hosts `all`, the role; `vm_server` first for `hashicorp_packer`), and
-the tp side runs the test playbook of the same name (added with each port).
-A case may have a pre-seed, `scripts/oracle-preseed/<case>.sh`, run as root on
-both VMs before the pre-state capture: `labtwo_maasfix` writes a MAAS-style
-`/etc/apt/sources.list` with live entries, `labtwo_cuda` installs `docker.io`
-(the Ansible handler restarts docker). `labtwo_src_repos.sh` (an
-`ubuntu-src.sources`) is ready for the src_repos case, which is not accepted
-yet. `labtwo_cuda` overrides the package lists to a small one on the Ansible
-side.
+`labtwo_<role>` is one role of the labtwo playbook that is still this repo's:
+`maasfix` and `h11ssl_reboot_fix` (the Ansible role dir is `H11SSL_reboot_fix`;
+the case name is lowercase because VM names allow only `tp-[a-z0-9-]+`). The
+script writes a wrapper playbook into its export (hosts `all`, the role), and
+the tp side runs the test playbook of the same name. A case may have a
+pre-seed, `scripts/oracle-preseed/<case>.sh`, run as root on both VMs before
+the pre-state capture: `labtwo_maasfix` writes a MAAS-style
+`/etc/apt/sources.list` with live entries. The one-role cases of the shared
+library roles (`systemd_time`, `root_user`, `hashicorp_packer`, `cuda`, their
+pre-seeds and their intended-differences files) are tp_roles': see its
+README, "Proving the ports". The Ansible commit both repos compare against is
+`../tp_roles/conversion/SOURCE`.
 
 `image-state.sh` captures, besides the packages, seven single-file sections
 for every run: `timezone` (the `/etc/localtime` target), `sshd` (`sshd -T`
@@ -308,7 +310,8 @@ on the `linux` lines of `grub.cfg`, without the image path and `root=`),
 them on a fake root (`IMAGE_STATE_ROOT`) with a stub `sshd`. None of the new
 sections differs between the two sides of the existing cases (dev_base and
 the container cases touch none of those files; `admin_users` touches only
-sudoers, already declared), so their intended files are unchanged.
+sudoers, already declared), so their intended files are unchanged. The
+same sections serve tp_roles' cases.
 
 `dev_desktop_kept` is the two roles of `dev_desktop` that were ported rather
 than rewritten (`admin_users`, `tmux`). The script writes that two-role
@@ -328,7 +331,7 @@ versions apart from the six intended mise lines:
 | telepatch | 3m57s | 1.3s | 0 |
 
 Each script has a `--self-test` that checks its comparison logic with no
-docker, VM or network; `just test-oracle-selftest` runs both.
+docker, VM or network; `just test-oracle-selftest` runs them.
 
 **Intended differences.** Both oracles compare through one function,
 `compare_captures` in `../telepatch/scripts/harness/lib/compare.sh`. Where telepatch deliberately
@@ -361,7 +364,10 @@ adds. Any user's login shell then runs `just` from
 The harnesses read, and never write, these neighbours (`../ansible_labtwo_2`
 is listed for provenance only):
 
-- `../ansible`: the originals, at the commit in `conversion/SOURCE`.
+- `../tp_roles`: the shared base roles (`tp-roles-base`, a path dependency
+  until T185) and `conversion/SOURCE`, the commit of `../ansible` the ports
+  were made from.
+- `../ansible`: the originals, at the commit in `../tp_roles/conversion/SOURCE`.
 - `../ansible_labtwo_2`: only `playbooks/labtwo.yml` was taken from it (its
   sha256 is in `src/playbooks/labtwo.rs`); nothing reads it now.
 - `../docker_images`: the pinned base images; the Ansible-side Dockerfiles

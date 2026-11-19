@@ -2,17 +2,10 @@
 # case|ansible playbook|run name|vars file|extra vars|state users|roles|preseed|wrapper play name
 #
 # labtwo_<role>: one role of ansible_labtwo_2's labtwo.yml; see oracle-checks.sh.
-# hashicorp_packer: the tp side's vars file names the same login user as the
-# extra vars; vm_server's groups come from the pre-seed on both VMs (the
-# Ansible vm_server is not run: its port is a rewrite, see the pre-seed).
-# cuda: small lists (no driver, so no `restart host`; one package from the
-# archive) keep the run short; the tp side sets the same in its vars file.
+# The one-role cases of the shared library roles (systemd_time, root_user,
+# hashicorp_packer, cuda) are ../tp_roles' (its scripts/site/oracle.cases).
 labtwo_maasfix|playbooks/tp_labtwo_maasfix.yml|labtwo_maasfix|vars/container.toml|{}||maasfix|scripts/oracle-preseed/labtwo_maasfix.sh|labtwo, maasfix
-labtwo_systemd_time|playbooks/tp_labtwo_systemd_time.yml|labtwo_systemd_time|vars/container.toml|{"iana_tz":"America/Los_Angeles"}||systemd_time||labtwo, systemd_time
-labtwo_root_user|playbooks/tp_labtwo_root_user.yml|labtwo_root_user|vars/container.toml|{}||root_user||labtwo, root_user
-labtwo_hashicorp_packer|playbooks/tp_labtwo_hashicorp_packer.yml|labtwo_hashicorp_packer|vars/labtwo_hashicorp_packer.toml|{"admin_users":["bot"]}||hashicorp_packer|scripts/oracle-preseed/labtwo_hashicorp_packer.sh|labtwo, hashicorp_packer
 labtwo_h11ssl_reboot_fix|playbooks/tp_labtwo_h11ssl_reboot_fix.yml|labtwo_h11ssl_reboot_fix|vars/container.toml|{}||H11SSL_reboot_fix||labtwo, H11SSL_reboot_fix
-labtwo_cuda|playbooks/tp_labtwo_cuda.yml|labtwo_cuda|vars/labtwo_cuda.toml|{"nvidia_driver_packages":[],"cuda_packages":["nvtop"]}||cuda|scripts/oracle-preseed/labtwo_cuda.sh|labtwo, cuda
 dev_base|playbooks/container/dev_base.yml|container/dev_base|vars/container.toml|{"admin_users":["root"],"vnc_users":["root"],"full_users":["root"]}||||
 # the roles of playbooks/dev_desktop.yml that were kept as ports
 dev_desktop_kept|playbooks/tp_dev_desktop_kept.yml|dev_desktop_kept|vars/desktop.toml|{"admin_users":["bot","tpdev"],"default_password":""}|bot,tpdev|admin_users tmux||dev_desktop, kept roles

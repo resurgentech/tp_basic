@@ -3,12 +3,12 @@
 
 use telepatch::{Host, Playbook, PlaybookFuture, TraceError};
 
-use crate::roles::dev_common::dev_common;
-use crate::roles::kernel_build::kernel_build;
-use crate::roles::rust_build::rust_build;
-use crate::roles::rust_kernel::rust_kernel;
-use crate::roles::src_repos::src_repos;
 use crate::vars::Vars;
+use tp_roles_base::dev_common::dev_common;
+use tp_roles_base::kernel_build::kernel_build;
+use tp_roles_base::rust_build::rust_build;
+use tp_roles_base::rust_kernel::rust_kernel;
+use tp_roles_base::src_repos::src_repos;
 
 /// Every container playbook, registered under `container/<name>`.
 pub fn all() -> Vec<Playbook<Vars>> {

@@ -3,10 +3,6 @@ lint:
     cargo fmt --check
     cargo clippy --all-targets -- -D warnings
 
-# Run all repo checks on the conversion material.
-check-conversion:
-    bash scripts/check-conversion.sh
-
 # Review playbooks/edge against the edge list, then syntax-check it. No VM.
 check-edge:
     bash scripts/check-edge-playbook.sh
@@ -43,7 +39,6 @@ dist:
 # runners were retired.
 test-oracle-selftest:
     bash scripts/site/run.sh lib/compare.sh --self-test
-    bash scripts/check-conversion.sh --self-test
     bash scripts/site/run.sh test-vm-oracle.sh --self-test
     bash scripts/site/run.sh test-vm.sh --self-test
     bash scripts/site/run.sh docker-vm.sh --self-test
@@ -83,8 +78,8 @@ test-edge-matrix:
 docker-vm +recipe:
     bash scripts/site/run.sh docker-vm.sh run -- just {{recipe}}
 
-# The ansible commit the ports were made from (conversion/SOURCE at port
-# time). The oracle compares against it, not ansible master.
+# The ansible commit the ports were made from (../tp_roles/conversion/SOURCE at
+# port time). The oracle compares against it, not ansible master.
 ported_ansible := "79d1ca16bfdeb678496986e1d7a0d407b06f4b45"
 
 # The docker_images commit the oracle's Ansible side is built from: its

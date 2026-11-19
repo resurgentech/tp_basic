@@ -3,201 +3,24 @@
 //!
 //! `Vars` is a struct of role sections, one vars struct per role, and a role
 //! reads only its own, passed as an argument: `rust_build(h, &h.vars.rust_build)`.
-//! (The structs live here for now; they move with their roles.) A vars file is layered per
-//! section by `telepatch::vars`: the role's `[section]`, then a top-level
-//! key of the same name (every role with a field of that name), then the
-//! playbook's defaults (`services_vm` and `reboot_vm` alone supply any), then the role's
-//! own `Default`. A
-//! top-level key no role has, or an unknown key in a section, is an error
-//! naming the file and line.
+//! The roles' structs are the library's (`tp_roles_base::<role>::<Role>Vars`,
+//! each at the end of its role's file); this file holds the site's aggregate
+//! and the test-only sections. A vars file is layered per section by
+//! `telepatch::vars`: the role's `[section]`, then a top-level key of the
+//! same name (every role with a field of that name), then the playbook's
+//! defaults (`services_vm` and `reboot_vm` alone supply any), then the role's
+//! own `Default`. A top-level key no role has, or an unknown key in a
+//! section, is an error naming the file and line.
 
 use serde::{Deserialize, Serialize};
-use telepatch::Secret;
-
-/// The default `admin_users`: the container user. Ansible's default is
-/// `["{{ ansible_user }}"]`; container builds run as root.
-fn root_only() -> Vec<String> {
-    vec!["root".to_string()]
-}
-
-/// `roles/admin_users`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct AdminUsersVars {
-    /// Users the role sets up. Container builds run as root.
-    pub admin_users: Vec<String>,
-    /// A crypt(3) hash for accounts a run creates (`group_vars/all:26`).
-    /// `None` leaves them locked. A literal never goes in a tracked file:
-    /// pass a reference (`{ env = "..." }`, `{ file = "..." }`,
-    /// `{ prompt = "..." }`, `{ bao = "...", field = "..." }`) from a
-    /// `--vars` file kept outside the repo.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub default_password: Option<Secret>,
-}
-
-impl Default for AdminUsersVars {
-    fn default() -> Self {
-        AdminUsersVars {
-            admin_users: root_only(),
-            default_password: None,
-        }
-    }
-}
-
-/// `roles/docker`: its users join the `docker` group.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct DockerVars {
-    /// Users the role sets up. Container builds run as root.
-    pub admin_users: Vec<String>,
-}
-
-impl Default for DockerVars {
-    fn default() -> Self {
-        DockerVars {
-            admin_users: root_only(),
-        }
-    }
-}
-
-/// `roles/vm_server`: its users join the kvm and libvirt groups.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct VmServerVars {
-    /// Users the role sets up. Container builds run as root.
-    pub admin_users: Vec<String>,
-}
-
-impl Default for VmServerVars {
-    fn default() -> Self {
-        VmServerVars {
-            admin_users: root_only(),
-        }
-    }
-}
-
-/// `roles/rust_kernel`: the users that get a toolchain.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct RustKernelVars {
-    /// Users the role sets up. Container builds run as root.
-    pub admin_users: Vec<String>,
-}
-
-impl Default for RustKernelVars {
-    fn default() -> Self {
-        RustKernelVars {
-            admin_users: root_only(),
-        }
-    }
-}
-
-/// `roles/rust_build`: the users that get a toolchain.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct RustBuildVars {
-    /// Users the role sets up. Container builds run as root.
-    pub admin_users: Vec<String>,
-    /// Pinned in `group_vars/all` but never read by the role.
-    pub rustc_version: String,
-}
-
-impl Default for RustBuildVars {
-    fn default() -> Self {
-        RustBuildVars {
-            admin_users: root_only(),
-            rustc_version: "1.94.0".to_string(),
-        }
-    }
-}
-
-/// `roles/hashicorp_packer`: its users join `kvm` and `libvirt`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct HashicorpPackerVars {
-    /// Users the role sets up. Container builds run as root.
-    pub admin_users: Vec<String>,
-}
-
-impl Default for HashicorpPackerVars {
-    fn default() -> Self {
-        HashicorpPackerVars {
-            admin_users: root_only(),
-        }
-    }
-}
-
-/// `roles/cuda` (`roles/cuda/vars/main.yml`, the Ubuntu 24.04 values; the
-/// 22.04 branches are dropped). The Ansible names are kept, so a top-level
-/// key of a vars file reaches this role as it reached the YAML.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct CudaVars {
-    /// The `cuda-keyring` package, NVIDIA's `ubuntu2404` repository. The
-    /// package version is read from the file name in this URL.
-    pub cuda_keyring_url: String,
-    /// The sha256 of that file, from the repository's `Packages` index.
-    pub cuda_keyring_sha256: String,
-    /// The driver packages. Empty: no op (and no reboot mark).
-    pub nvidia_driver_packages: Vec<String>,
-    /// The CUDA packages (toolkit, libraries, cuDNN, GDS, nvtop).
-    pub cuda_packages: Vec<String>,
-    /// The container-toolkit package names, each pinned to
-    /// `nvidia_container_toolkit_version`.
-    pub nvidia_container_toolkit_packages: Vec<String>,
-    /// The apt version of every toolkit package.
-    pub nvidia_container_toolkit_version: String,
-    /// Where the CUDA toolkit lives; `/etc/profile.d/cuda.sh` points at it.
-    pub cuda_install_path: String,
-}
-
-impl Default for CudaVars {
-    fn default() -> Self {
-        let list = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect();
-        CudaVars {
-            cuda_keyring_url: "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb".to_string(),
-            cuda_keyring_sha256: "d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba".to_string(),
-            nvidia_driver_packages: list(&["nvidia-driver-580", "nvidia-dkms-580", "cuda-drivers-580"]),
-            cuda_packages: list(&[
-                "cuda-toolkit-13-2",
-                "cuda-tools-13-2",
-                "cuda-compiler-13-2",
-                "cuda-libraries-13-2",
-                "cuda-libraries-dev-13-2",
-                "libcudnn9-cuda-13",
-                "libcudnn9-dev-cuda-13",
-                "libcudnn9-headers-cuda-13",
-                "nvidia-gds-13-2",
-                "nvtop",
-            ]),
-            nvidia_container_toolkit_packages: list(&[
-                "nvidia-container-toolkit",
-                "nvidia-container-toolkit-base",
-                "libnvidia-container-tools",
-                "libnvidia-container1",
-            ]),
-            nvidia_container_toolkit_version: "1.19.0-1".to_string(),
-            cuda_install_path: "/usr/local/cuda-13.2".to_string(),
-        }
-    }
-}
-
-/// `roles/systemd_time`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct SystemdTimeVars {
-    /// The host's time zone, an IANA name (`group_vars/all` of
-    /// `ansible_labtwo_2`: `America/Los_Angeles`).
-    pub iana_tz: String,
-}
-
-impl Default for SystemdTimeVars {
-    fn default() -> Self {
-        SystemdTimeVars {
-            iana_tz: "America/Los_Angeles".to_string(),
-        }
-    }
-}
+use tp_roles_base::admin_users::AdminUsersVars;
+use tp_roles_base::cuda::CudaVars;
+use tp_roles_base::docker::DockerVars;
+use tp_roles_base::hashicorp_packer::HashicorpPackerVars;
+use tp_roles_base::rust_build::RustBuildVars;
+use tp_roles_base::rust_kernel::RustKernelVars;
+use tp_roles_base::systemd_time::SystemdTimeVars;
+use tp_roles_base::vm_server::VmServerVars;
 
 /// `playbooks/desktop.rs` `services_vm` (test-only, not a role): the vars
 /// `scripts/test-vm.sh` changes. `probe_description` between runs 2 and 3

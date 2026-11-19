@@ -18,7 +18,7 @@ path = "src/lib.rs"
 [dependencies]
 telepatch = { git = "https://github.com/resurgentech/telepatch.git", branch = "main" }
 telepatch-openbao = { git = "https://github.com/resurgentech/telepatch.git", branch = "main" }
-askama = "0.16.1"
+tp-roles-base = { path = "../tp_roles/crates/tp-roles-base" }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 

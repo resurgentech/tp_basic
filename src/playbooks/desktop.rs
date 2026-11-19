@@ -3,15 +3,15 @@
 
 use telepatch::{Host, Playbook, PlaybookFuture, TraceError};
 
-use crate::roles::admin_users::admin_users;
-use crate::roles::dev_common::dev_common;
-use crate::roles::docker::docker;
-use crate::roles::golang::golang;
-use crate::roles::node::node;
-use crate::roles::rust_build::rust_build;
-use crate::roles::tmux::tmux;
-use crate::roles::vm_server::vm_server;
 use crate::vars::{ServicesVmVars, Vars};
+use tp_roles_base::admin_users::admin_users;
+use tp_roles_base::dev_common::dev_common;
+use tp_roles_base::docker::docker;
+use tp_roles_base::golang::golang;
+use tp_roles_base::node::node;
+use tp_roles_base::rust_build::rust_build;
+use tp_roles_base::tmux::tmux;
+use tp_roles_base::vm_server::vm_server;
 
 /// Every desktop playbook, registered under its YAML name.
 pub fn all() -> Vec<Playbook<Vars>> {

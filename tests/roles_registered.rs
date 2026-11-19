@@ -1,35 +1,12 @@
 //! `#[role]` registers each role in the binary (telepatch `roles()`), which
-//! `run --only` checks names against before any host is contacted.
-
-#[test]
-fn roles_holds_dev_common() {
-    // Referencing the library keeps its roles linked into this test binary.
-    let _ = tp_basic::roles::dev_common::dev_common::<tp_basic::vars::Vars>;
-    assert!(telepatch::roles().contains(&"dev_common"));
-}
-
-#[test]
-fn roles_holds_root_user() {
-    let _ = tp_basic::roles::root_user::root_user::<tp_basic::vars::Vars>;
-    assert!(telepatch::roles().contains(&"root_user"));
-}
-
-#[test]
-fn roles_holds_hashicorp_packer() {
-    let _ = tp_basic::roles::hashicorp_packer::hashicorp_packer::<tp_basic::vars::Vars>;
-    assert!(telepatch::roles().contains(&"hashicorp_packer"));
-}
+//! `run --only` checks names against before any host is contacted. The
+//! library's 15 roles are checked in `tp_roles`' companion; here the site's
+//! own roles, and that the library's reach the site's binary.
 
 #[test]
 fn roles_holds_h11ssl_reboot_fix() {
     let _ = tp_basic::roles::h11ssl_reboot_fix::h11ssl_reboot_fix::<tp_basic::vars::Vars>;
     assert!(telepatch::roles().contains(&"h11ssl_reboot_fix"));
-}
-
-#[test]
-fn roles_holds_cuda() {
-    let _ = tp_basic::roles::cuda::cuda::<tp_basic::vars::Vars>;
-    assert!(telepatch::roles().contains(&"cuda"));
 }
 
 /// Every role the `labtwo` playbook calls (`run --only` names them).
