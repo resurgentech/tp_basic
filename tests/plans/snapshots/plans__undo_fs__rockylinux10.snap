@@ -2,7 +2,7 @@
 source: tests/plans.rs
 expression: text
 ---
-host rockylinux10 (os: RedHat/Rocky 10.2)
+host rockylinux10 (os: RedHat/Rocky 10.3)
 blocking reads: 0
 shell helpers: undo fe76955f
 

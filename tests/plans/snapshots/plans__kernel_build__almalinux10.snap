@@ -2,7 +2,7 @@
 source: tests/plans.rs
 expression: text
 ---
-host almalinux10 (os: RedHat/Alma 10.2)
+host almalinux10 (os: RedHat/Alma 10.3)
 blocking reads: 0
 shell helpers: undo fe76955f
 
