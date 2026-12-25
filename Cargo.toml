@@ -13,6 +13,10 @@ path = "src/main.rs"
 [lib]
 path = "src/lib.rs"
 
+# `tp` reads this table: it makes this package a site and names its binary.
+[package.metadata.telepatch]
+bin = "tp-basic"
+
 [workspace]
 
 [dependencies]
